@@ -1,6 +1,9 @@
-// A freestyle FPV quad. No GPS and no position hold: it carries its speed until you stop it.
+// FPV drones. No GPS and no position hold: it carries its speed until you stop it.
 import { Euler, Quaternion, Vector3 } from 'three';
 import type { Sticks } from './atom';
+import { craftOf, type Craft } from './craft';
+
+export type FpvCraft = Extract<Craft, { kind: 'fpv' }>;
 
 const G = 9.81, UP = new Vector3(0, 1, 0), TURN = Math.PI * 2;
 const expo = (v: number) => v * (0.3 + 0.7 * v * v);
@@ -23,6 +26,7 @@ export class Fpv {
   private want = new Vector3();
   private flipping: { axis: Vector3; left: number } | null = null;
 
+  constructor(readonly craft: FpvCraft = craftOf('fpv') as FpvCraft) {}
   get autoFlip() { return !!this.flipping; }
   get heading() {
     const f = new Vector3(0, 0, -1).applyQuaternion(this.q);
@@ -44,6 +48,8 @@ export class Fpv {
     this.yaw = this.heading; this.pos.y = y; this.vel.set(0, 0, 0); this.q.setFromAxisAngle(UP, -this.yaw);
     this.rates.set(0, 0, 0); this.want.set(0, 0, 0); this.flying = false; this.flipping = null; this.thrust = 0;
   }
+  /** Puts the drone the right way up, keeping its heading. */
+  level() { this.yaw = this.heading; this.q.setFromAxisAngle(UP, -this.yaw); this.want.set(0, 0, 0); this.flipping = null; }
   /** One-button flip: a hop, a full turn, then the drone is yours again. Press again near the end for a double. */
   flip(kind: Flip): boolean {
     if (!this.flying) return false;
@@ -66,19 +72,19 @@ export class Fpv {
       if (f.left <= 1e-6) this.flipping = null;
       this.want.set(0, 0, 0);
     } else if (this.acro) {
-      const r = (this.rate * Math.PI) / 180;
+      const r = (this.rate * this.craft.turn * Math.PI) / 180;
       this.want.lerp(new Vector3(-expo(s.pitch) * r, -expo(s.yaw) * r * 0.65, -expo(s.roll) * r), Math.min(1, dt * 22));
       const a = this.want.length() * dt;
       if (a > 1e-7) this.q.multiply(new Quaternion().setFromAxisAngle(this.want.clone().normalize(), a)).normalize();
       // Centre stick is about hover power; the bottom of the stick cuts the motors for drops and flips.
-      thrust = G * (s.throttle > 0 ? 1 + s.throttle * 2.6 : 1 + s.throttle);
+      thrust = G * (s.throttle > 0 ? 1 + s.throttle * this.craft.power : 1 + s.throttle);
       this.yaw = this.heading;
     } else {
-      this.yaw += expo(s.yaw) * 3 * dt;
-      const target = new Quaternion().setFromEuler(new Euler(-s.pitch * 0.85, -this.yaw, -s.roll * 0.85, 'YXZ'));
+      this.yaw += expo(s.yaw) * 3 * this.craft.turn * dt;
+      const target = new Quaternion().setFromEuler(new Euler(-s.pitch * this.craft.lean, -this.yaw, -s.roll * this.craft.lean, 'YXZ'));
       this.q.slerp(target, Math.min(1, dt * 8));
-      const climb = s.throttle * (s.throttle > 0 ? 10 : 7);
-      thrust = this.upright > 0.25 ? Math.min(34, Math.max(0, (G + (climb - this.vel.y) * 4) / Math.max(0.5, this.upright))) : 1.5;
+      const climb = s.throttle * (s.throttle > 0 ? this.craft.climb : 7);
+      thrust = this.upright > 0.25 ? Math.min(G * (1 + this.craft.power), Math.max(0, (G + (climb - this.vel.y) * 4) / Math.max(0.5, this.upright))) : 1.5;
     }
     if (this.battery <= 0) thrust = 0;
     this.thrust += (thrust - this.thrust) * Math.min(1, dt * 28); // motors take a moment to spin up
@@ -89,8 +95,8 @@ export class Fpv {
     const air = this.vel.clone().sub(wind);
     this.vel.addScaledVector(UP.clone().applyQuaternion(this.q), this.thrust * dt);
     this.vel.y -= G * dt;
-    this.vel.addScaledVector(air, -(0.14 + 0.012 * air.length()) * dt);
+    this.vel.addScaledVector(air, -(0.14 + 0.012 * air.length()) * this.craft.drag * dt);
     this.pos.addScaledVector(this.vel, dt);
-    this.battery = Math.max(0, this.battery - (100 / 420) * (0.7 + 0.3 * (this.thrust / G) ** 1.3) * drain * dt); // about 7 minutes
+    this.battery = Math.max(0, this.battery - (100 / (this.craft.minutes * 60)) * (0.7 + 0.3 * (this.thrust / G) ** 1.3) * drain * dt);
   }
 }

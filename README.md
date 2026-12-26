@@ -2,9 +2,9 @@
 
 
 A project that was made with AI out of boredom
-A drone flight simulator that runs in your browser. You fly a Potensic Atom 2 style camera drone on a screen laid out like the Potensic Eve app, under the drone rules of a country you choose.
+A drone flight simulator that runs in your browser. Fly eight drones over five maps on a screen laid out like the Potensic Eve app, with no rules at all or under the drone rules of a country you choose.
 
-Unofficial. Not made or approved by Potensic.
+Unofficial. Not made or approved by Potensic or DJI.
 
 ## Run it
 
@@ -22,20 +22,25 @@ npm run build:single   # one HTML file in dist-single/ that opens offline
 
 ## How it plays:
 
-- **Pick a country:** United States, United Kingdom, European Union, Canada, Australia or Japan. The height limit, no-fly zones, and distances from people and buildings all change.
+- **Games:** fly free, race through the rings against the ghost of your best run, score tricks for 90 seconds, or collect stars before time runs out. Each has bronze, silver and gold.
+- **Drones:** Potensic Atom 2, DJI Mini 4 Pro, Mavic 4 Pro, Neo and Avata 2, plus a freestyle FPV drone, a racer and a tiny whoop.
+- **Maps:** Training Valley, Dusk City, Red Canyon, Coral Island and Frost Peak.
+- **Daily challenge and levels:** a new challenge every day. Flying and medals earn XP, and levels unlock paint.
+- **No rules or country rules:** fly anywhere, or pick the United States, United Kingdom, European Union, Canada, Australia or Japan. The height limit, no-fly zones, and distances from people and buildings all change.
+- **Instant replay:** watch the last 3 to 60 seconds at any time, also after a crash. Choose the camera and speed, and save it as a video.
+- **Unbreakable:** bounce off things instead of crashing. No medals while it is on.
+- **Battery drain:** a slider from off to 10 times real speed.
 - **Optional training:** off by default. Turn it on before a flight for tasks and tips about obstacles.
-- **Optional rules:** on by default. Turn country rules off for free flight with no zones or strikes.
 - **Strikes:** break a rule and you have 6 seconds to fix it. Staying too long, or breaking the same rule three times, costs a strike. Three strikes and you restart.
 - **Game over:** crashing, landing in water, running out of battery in the air, or hitting a person.
 - **Views:** first person (drone camera) or third person.
-- **Drones:** the Atom 2, with GPS hold and return to home, or a freestyle FPV drone.
 - **Phones:** works held either way up. Upright phones get the same sideways layout, turned.
 
 ## FPV tricks
 
 - **Assisted** levels itself and holds height. **Acro** is full manual, like a real FPV drone. Turn rate and camera angle are adjustable.
 - One-button flips and rolls work in both. Press again near the end for a double. They score half of what the same trick scores by hand.
-- The simulator recognises flips, rolls, 360 spins, power loops, split-S, Immelmann, inverted flight, and gaps through the rings, the concrete building and the containers.
+- The simulator recognises flips, rolls, 360 spins, power loops, split-S, Immelmann, inverted flight, and gaps through rings, arches, footbridges, the concrete building and the containers.
 - Chain tricks within 4 seconds for up to 5 times the points.
 
 ## Controls
@@ -47,11 +52,12 @@ npm run build:single   # one HTML file in dist-single/ that opens offline
 | Take off or land | T | Bottom button |
 | Return to home | H | Right button |
 | Camera down or up | Q E | Triggers |
-| Video, Normal, Sport | 1 2 3 | |
+| Slow, Normal, Sport | 1 2 3 | |
 | First or third person | V | Top button |
 | Flip or roll (FPV) | Shift + arrow key | D-pad |
 | Assisted or Acro (FPV) | F | |
-| Restart after a crash | R | |
+| Instant replay | P | |
+| Restart | R | |
 | Photo or record | Space | Left button |
 | Pause | Esc | Start |
 
@@ -61,8 +67,8 @@ The full screen button is on the home screen and at the left of the flight scree
 
 ## What is real and what is not
 
-- Speeds, Sport Mode limits, Beginner Mode, camera angles and return-to-home steps come from the Atom 2 manual. Acceleration, tilt and battery use in wind are estimates, and so is everything about the FPV drone.
-- Country rules are a teaching summary for a drone under 250 g, checked in December 2026. They are not legal advice. Sources are linked in `src/sim/rules.ts` and in the app.
+- Sport Mode limits, Beginner Mode, camera angles and return-to-home steps come from the Atom 2 manual. Weights, flight times and top speeds of the Potensic and DJI drones come from the makers. Some slower-mode speeds, acceleration, tilt and battery use in wind are estimates, and so is all FPV handling. The freestyle, racer and whoop drones are generic.
+- Country rules are a teaching summary for a drone under 250 g, so real rules for the heavier drones are stricter. They were checked in December 2026. They are not legal advice. Sources are linked in `src/sim/rules.ts` and in the app.
 - Distances to the airfield are shrunk to fit the map. "In sight" has no legal number, so the simulator uses 400 m.
 
 ## Code

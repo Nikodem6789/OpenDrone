@@ -8,24 +8,26 @@ export class MiniMap {
   private base = document.createElement('canvas');
   private withZones = document.createElement('canvas');
 
-  constructor(buildings: L.Building[], trees: L.Tree[]) {
+  /** Redraws the picture for the current map. */
+  build(buildings: L.Building[], trees: L.Tree[]) {
     const n = L.WORLD * S; this.base.width = this.base.height = this.withZones.width = this.withZones.height = n;
     const g = this.base.getContext('2d')!, img = g.createImageData(n, n), c = new Color();
     for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
       const x = i / S - HALF, z = j / S - HALF, k = (j * n + i) * 4, y = L.terrain(x, z);
-      if (y < L.WATER_Y && L.lakeD(x, z) < 1.1) c.setRGB(0.4, 0.72, 0.9);
+      if (L.isWater(x, z)) c.setRGB(0.4, 0.72, 0.9);
       else { groundColor(x, z, y, c); const e = (L.terrain(x + 3, z + 3) - y) * 0.06; c.r = c.r * 0.55 + 0.52 - e; c.g = c.g * 0.55 + 0.6 - e; c.b = c.b * 0.55 + 0.46 - e; }
       img.data[k] = c.r * 255; img.data[k + 1] = c.g * 255; img.data[k + 2] = c.b * 255; img.data[k + 3] = 255;
     }
     g.putImageData(img, 0, 0); g.setTransform(S, 0, 0, S, n / 2, n / 2);
     g.fillStyle = 'rgba(70,130,70,.55)'; for (const t of trees) { g.beginPath(); g.arc(t.x, t.z, t.r + 1, 0, 7); g.fill(); }
     g.lineCap = 'round'; for (const q of L.ROADS) { g.strokeStyle = '#fff'; g.lineWidth = q[4] + 1; g.beginPath(); g.moveTo(q[0], q[1]); g.lineTo(q[2], q[3]); g.stroke(); }
-    const a = L.zone('airfield'); g.strokeStyle = '#7b8088'; g.lineWidth = 18; g.lineCap = 'butt'; g.beginPath(); g.moveTo(a.x - 95, a.z); g.lineTo(a.x + 95, a.z); g.stroke();
+    const a = L.zone('airfield'); if (a) { g.strokeStyle = '#7b8088'; g.lineWidth = 18; g.lineCap = 'butt'; g.beginPath(); g.moveTo(a.x - 95, a.z); g.lineTo(a.x + 95, a.z); g.stroke(); }
     g.fillStyle = '#c9b9a4'; g.strokeStyle = '#96836c'; g.lineWidth = 1; for (const b of buildings) { g.fillRect(b.x - b.w / 2, b.z - b.d / 2, b.w, b.d); g.strokeRect(b.x - b.w / 2, b.z - b.d / 2, b.w, b.d); }
-    for (const b of [...L.frameBlocks().filter((q) => q.w > 2), ...L.CONTAINERS]) { g.fillStyle = b.color === 0xb3b0a8 ? '#8f8d88' : `#${b.color.toString(16).padStart(6, '0')}`; g.fillRect(b.x - b.w / 2, b.z - b.d / 2, b.w, b.d); }
+    for (const b of [...L.FRAMES.flatMap(L.frameBlocks).filter((q) => q.w > 2), ...L.TUNNELS.flatMap(L.containers), ...L.MAP.blocks]) { g.fillStyle = b.color === 0xb3b0a8 ? '#8f8d88' : `#${b.color.toString(16).padStart(6, '0')}`; g.fillRect(b.x - b.w / 2, b.z - b.d / 2, b.w, b.d); }
     g.strokeStyle = '#555'; g.lineWidth = 1; g.beginPath(); L.PYLONS.forEach((p, i) => (i ? g.lineTo(p.x, p.z) : g.moveTo(p.x, p.z))); g.stroke();
-    g.fillStyle = '#d9480f'; for (const p of [...L.PYLONS, L.CRANE, L.MAST, ...L.TURBINES]) { g.beginPath(); g.moveTo(p.x, p.z - 6); g.lineTo(p.x + 5, p.z + 4); g.lineTo(p.x - 5, p.z + 4); g.fill(); }
-    g.strokeStyle = '#f26a1b'; g.lineWidth = 1.6; for (const q of L.GATES) { g.beginPath(); g.moveTo(q.x - 3, q.z); g.lineTo(q.x + 3, q.z); g.stroke(); }
+    g.fillStyle = '#d9480f'; for (const p of [...L.PYLONS, ...L.CRANES, ...L.MASTS, ...L.TURBINES, ...L.MAP.spires]) { g.beginPath(); g.moveTo(p.x, p.z - 6); g.lineTo(p.x + 5, p.z + 4); g.lineTo(p.x - 5, p.z + 4); g.fill(); }
+    g.strokeStyle = '#f26a1b'; g.lineWidth = 1.6; for (const q of L.MAP.arches) { g.beginPath(); g.moveTo(q.x - Math.cos(q.a) * q.span, q.z - Math.sin(q.a) * q.span); g.lineTo(q.x + Math.cos(q.a) * q.span, q.z + Math.sin(q.a) * q.span); g.stroke(); }
+    for (const q of L.GATES) { g.beginPath(); g.moveTo(q.x - 3, q.z); g.lineTo(q.x + 3, q.z); g.stroke(); }
   }
   setRegion(r: Region | null) {
     const g = this.withZones.getContext('2d')!; g.setTransform(1, 0, 0, 1, 0, 0); g.drawImage(this.base, 0, 0); g.setTransform(S, 0, 0, S, this.base.width / 2, this.base.height / 2); if (!r) return;
@@ -36,7 +38,7 @@ export class MiniMap {
       g.fill(); g.stroke();
     }
   }
-  draw(cv: HTMLCanvasElement, d: { x: number; z: number; yaw: number; home: { x: number; z: number }; people: L.Person[]; next: L.Gate | null; big: boolean }) {
+  draw(cv: HTMLCanvasElement, d: { x: number; z: number; yaw: number; home: { x: number; z: number }; people: L.Person[]; next: { x: number; z: number } | null; big: boolean }) {
     const w = cv.clientWidth, H = cv.clientHeight, dpr = Math.min(2, devicePixelRatio); if (!w) return;
     if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(H * dpr); }
     const g = cv.getContext('2d')!, k = d.big ? 0.42 : 0.55;

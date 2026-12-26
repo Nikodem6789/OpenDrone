@@ -11,9 +11,9 @@ export function startAudio() {
     filter.connect(gain).connect(ctx.destination);
   } catch { ctx = null; }
 }
-export function motors(level: number, fpv: boolean, distance: number) {
+export function motors(level: number, pitch: number, distance: number) {
   if (!ctx) return;
-  const t = ctx.currentTime, base = (fpv ? 230 : 165) * (0.75 + level * 0.5);
+  const t = ctx.currentTime, base = pitch * (0.75 + level * 0.5);
   [1, 1.012, 0.985, 2.01].forEach((d, i) => osc[i].frequency.setTargetAtTime(base * d, t, 0.05));
   gain.gain.setTargetAtTime(settings.sound && level > 0 ? 0.035 / (1 + distance / 12) : 0, t, 0.06);
 }

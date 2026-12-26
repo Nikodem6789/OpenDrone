@@ -1,13 +1,12 @@
-// GPS camera drone, using the Atom 2 manual's speeds. Acceleration and tilt are tuned by feel.
+// GPS camera drone. Speeds come from the hangar in craft.ts. Tilt is tuned by feel.
 // Yaw is a compass heading in radians: 0 is north (-z), and it grows clockwise.
 import { Vector3 } from 'three';
 
-export type FlightMode = 'V' | 'N' | 'S';
-export const MODES: Record<FlightMode, { name: string; speed: number; up: number; down: number; accel: number; yaw: number }> = {
-  V: { name: 'Video', speed: 6, up: 2, down: 2, accel: 2.5, yaw: 50 },
-  N: { name: 'Normal', speed: 10, up: 4, down: 3, accel: 4, yaw: 80 },
-  S: { name: 'Sport', speed: 16, up: 5, down: 4, accel: 4.5, yaw: 110 },
-};
+import { CRAFTS, type Craft, type FlightMode } from './craft';
+export type { FlightMode };
+export type GpsCraft = Extract<Craft, { kind: 'gps' }>;
+export const ATOM2 = CRAFTS[0] as GpsCraft;
+export const MODES = ATOM2.modes;
 export type Phase = 'ground' | 'idle' | 'takeoff' | 'fly' | 'landing' | 'rth';
 /** Each stick axis runs from -1 to 1. */
 export interface Sticks { throttle: number; yaw: number; pitch: number; roll: number }
@@ -30,12 +29,16 @@ export class Atom {
   gimbal = 0; // degrees: +20 up, -90 straight down
   home = new Vector3();
   notice = '';
+  /** No rules: Sport works at any height and battery level. */
+  free = false;
+  constructor(readonly craft: GpsCraft = ATOM2) {}
 
   get airborne() { return this.phase !== 'ground' && this.phase !== 'idle'; }
   get height() { return this.pos.y - this.home.y; }
   get homeDistance() { return Math.hypot(this.pos.x - this.home.x, this.pos.z - this.home.z); }
 
   canSport(): string | null {
+    if (this.free) return null;
     if (this.battery <= 30) return 'Sport Mode needs more than 30% battery';
     if (this.height <= 8) return 'Sport Mode needs a height above 8 m';
     return null;
@@ -57,9 +60,9 @@ export class Atom {
   step(s: Sticks, dt: number, env: AtomEnv) {
     if (this.phase === 'ground') return;
     if (this.phase === 'idle') { this.battery -= 0.01 * dt * env.drain; if (s.throttle > 0.3) this.phase = 'fly'; else return; }
-    if (this.mode === 'S' && (this.battery <= 30 || this.height < 4)) { this.mode = 'N'; this.notice = 'Left Sport Mode: battery or height too low'; }
+    if (this.mode === 'S' && !this.free && (this.battery <= 30 || this.height < 4)) { this.mode = 'N'; this.notice = 'Left Sport Mode: battery or height too low'; }
 
-    const m = MODES[this.mode], agl = this.pos.y - env.ground, k = env.sensitivity;
+    const m = this.craft.modes[this.mode], top = this.craft.modes.S.speed, cruise = Math.min(10, this.craft.modes.N.speed), agl = this.pos.y - env.ground, k = env.sensitivity;
     let fwd = expo(clamp(s.pitch * k, -1, 1)) * m.speed, side = expo(clamp(s.roll * k, -1, 1)) * m.speed;
     const over = Math.hypot(fwd, side) / m.speed;
     if (over > 1) { fwd /= over; side /= over; }
@@ -78,12 +81,12 @@ export class Atom {
       fwd = side = up = 0; accel = 4;
       const low = env.rthHeight - this.height;
       if (d < 1) this.phase = 'landing';
-      else if (low > 0.5 && d > 3) up = 4 * clamp(low, 0.2, 1); // climb first, then travel
+      else if (low > 0.5 && d > 3) up = Math.min(4, this.craft.modes.N.up) * clamp(low, 0.2, 1); // climb first, then travel
       else {
         const err = wrap(target - this.yaw);
         turn = clamp(err * 2, -1.2, 1.2);
         if (Math.abs(err) < 0.2 || d < 3) {
-          const v = Math.min(10, Math.sqrt(2 * 2.2 * Math.max(d - 0.3, 0)) + 0.2), rel = target - this.yaw;
+          const v = Math.min(cruise, Math.sqrt(2 * 2.2 * Math.max(d - 0.3, 0)) + 0.2), rel = target - this.yaw;
           fwd = Math.cos(rel) * v; side = Math.sin(rel) * v;
           if (d < 3) turn = 0;
         }
@@ -100,7 +103,7 @@ export class Atom {
     if (outward > allowed) { tx -= ((outward - allowed) * ox) / od; tz -= ((outward - allowed) * oz) / od; }
     // The motors can only push so hard against moving air.
     const ax = tx - env.wind.x, az = tz - env.wind.z, air = Math.hypot(ax, az);
-    if (air > 17) { tx = env.wind.x + (ax * 17) / air; tz = env.wind.z + (az * 17) / air; }
+    const cap = top + 1; if (air > cap) { tx = env.wind.x + (ax * cap) / air; tz = env.wind.z + (az * cap) / air; }
 
     let dx = (tx - this.vel.x) * 2.2, dz = (tz - this.vel.z) * 2.2;
     const dl = Math.hypot(dx, dz);
@@ -121,8 +124,8 @@ export class Atom {
     this.roll += (Math.atan((cy * lx + sy * lz) / G) - this.roll) * tq;
 
     const airspeed = Math.hypot(this.vel.x - env.wind.x, this.vel.z - env.wind.z);
-    this.battery = Math.max(0, this.battery - (100 / 1920) * (0.94 + 0.6 * (airspeed / 16) ** 2 + Math.max(0, this.vel.y) * 0.07) * env.drain * dt);
+    this.battery = Math.max(0, this.battery - (100 / (this.craft.minutes * 60)) * (0.94 + 0.6 * (airspeed / top) ** 2 + Math.max(0, this.vel.y) * 0.07) * env.drain * dt);
   }
   /** Flight time left in seconds at a gentle cruise. */
-  secondsLeft(drain: number) { return (this.battery / 100) * 1920 / drain; }
+  secondsLeft(drain: number) { return (this.battery / 100) * this.craft.minutes * 60 / drain; }
 }

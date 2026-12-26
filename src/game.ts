@@ -1,54 +1,52 @@
 import * as T from 'three';
 import * as L from './sim/layout';
-import { Atom, type AtomEnv, type FlightMode, type Sticks } from './sim/atom';
-import { Fpv, type Flip } from './sim/fpv';
+import { Atom, type AtomEnv, type FlightMode, type GpsCraft, type Sticks } from './sim/atom';
+import { Fpv, type Flip, type FpvCraft } from './sim/fpv';
+import { PAINTS, craftOf, type Craft } from './sim/craft';
+import { MEDALS, Run, medal, targets, throughGap, through, type Medal, type Star } from './sim/run';
 import { TrickTracker, type Trick } from './sim/tricks';
 import { ColliderWorld } from './sim/colliders';
 import { Referee, type Strike } from './sim/referee';
 import { approaching, evaluate, region, type Region, type Violation } from './sim/rules';
 import { WorldView } from './render/world';
-import { atomModel, fpvModel, type DroneModel } from './render/drones';
+import { craftModel, type DroneModel } from './render/drones';
+import { DAILY_XP, GHOST_SIZE, GHOST_STEP, addXp, bestOf, daily, level, loadGhost, record, saveGhost, type Ghost } from './progress';
+import { F, Tape, type ReplayCam } from './replay';
 import { beep, motors, noiseBurst } from './audio';
 import { settings, stats, saveStats } from './store';
 import type { Input } from './input';
 
-export type EndKind = 'crash' | 'person' | 'water' | 'battery' | 'strikes';
-export interface End { kind: EndKind; title: string; detail: string; lesson: string; strikes: Strike[] }
+export type EndKind = 'crash' | 'person' | 'water' | 'battery' | 'strikes' | 'finish';
+/** What a race, trick run or star run was worth. */
+export interface Result { value: number; medal: Medal; best: number | null; isBest: boolean; xp: number; targets: [number, number, number]; daily: boolean; counted: boolean }
+export interface End { kind: EndKind; title: string; detail: string; lesson: string; strikes: Strike[]; result?: Result }
 export interface Lesson { title: string; text: string }
 export type Task = { id: string; label: string; done: boolean };
 
 const STEP = 1 / 120;
 const DEG = Math.PI / 180;
-/** Half of the 79.4 degree diagonal lens, turned into a vertical angle for a 16:9 picture. */
-const LENS = Math.tan((79.4 / 2) * DEG) * (9 / Math.hypot(16, 9));
-
-const OBSTACLES: { x: number; z: number; r: number; title: string; text: string }[] = [
-  { x: L.CRANE.x - 10, z: L.CRANE.z, r: 62, title: 'Crane ahead', text: 'The arm reaches 38 m sideways and a thin cable hangs from it. Go around the whole crane, never under the arm.' },
-  { x: L.MAST.x, z: L.MAST.z, r: 50, title: 'Radio mast ahead', text: 'Thin support wires run from the mast to the ground. You will not see them on camera. Stay 30 m away.' },
-  { x: L.PYLONS[1].x, z: L.PYLONS[1].z, r: 75, title: 'Power lines ahead', text: 'Wires almost vanish on camera. Find the pylons, then cross above the top of a pylon.' },
-  { x: 12, z: L.TURBINES[0].z, r: 85, title: 'Wind turbines ahead', text: 'Blade tips move fast and the air behind them is rough. Keep well clear of the whole circle.' },
-  { x: L.LAKE.x, z: L.LAKE.z, r: 135, title: 'Flying over water', text: 'Water can confuse the downward sensors and there is nowhere to land. Stay above 5 m and keep battery in hand.' },
-  { x: -118, z: 150, r: 95, title: 'Trees ahead', text: 'Trees hide thin branches and block your view of the drone. Fly above the tallest tree.' },
-  { x: 38, z: -50, r: 34, title: 'Slalom poles', text: 'Weave between the poles slowly. Look where you want to go, not at the pole.' },
-];
+/** Half of a diagonal lens angle, turned into a vertical one for a 16:9 picture. */
+const lensTan = (deg: number) => Math.tan((deg / 2) * DEG) * (9 / Math.hypot(16, 9));
+const CUTSCENE = 3.2;
+export interface Replay { from: number; to: number; t: number; speed: number; cam: ReplayCam; playing: boolean; loop: boolean; onEnd?: () => void }
 
 export class Game {
   readonly renderer: T.WebGLRenderer;
   readonly camera = new T.PerspectiveCamera(45, 16 / 9, 0.05, 3000);
-  readonly buildings = L.makeBuildings();
-  readonly trees = L.makeTrees();
-  readonly people = L.makePeople();
-  readonly colliders = new ColliderWorld(this.buildings, this.trees);
-  readonly view: WorldView;
-  atom = new Atom(); fpv = new Fpv();
-  private models: Record<'atom' | 'fpv', DroneModel> = { atom: atomModel(), fpv: fpvModel() };
+  buildings: L.Building[] = []; trees: L.Tree[] = []; people: L.Person[] = [];
+  colliders!: ColliderWorld; view!: WorldView;
+  craft: Craft = craftOf('atom'); atom = new Atom(); fpv = new Fpv();
+  private model!: DroneModel; private modelKey = ''; private loaded = '';
+  run: Run | null = null; readonly tape = new Tape(); replay: Replay | null = null;
+  /** Your best race, flown again beside you. */
+  ghost: Ghost | null = null; private ghostModel: T.Group | null = null; private path: number[] = [];
   referee = new Referee();
   violations: Violation[] = [];
   region: Region = region('us');
   thirdPerson = false; zoom = 1; exposure = 1;
   time = 0; flightTime = 0; travelled = 0;
   running = false; paused = false; over: End | null = null;
-  gate = 0; tasks: Task[] = []; tricks = new TrickTracker(); private inFrame = false; private entry = 0; private inTunnel = false; private tunnelFrom = 0;
+  gate = 0; tasks: Task[] = []; tricks = new TrickTracker(); private inFrame = -1; private entry = 0; private inTunnel = -1; private tunnelFrom = 0; private close = 0; private closeAt = -9;
   private debris: { mesh: T.Mesh; v: T.Vector3 }[] = []; private tumble = new T.Vector3();
   sticks: Sticks = { throttle: 0, yaw: 0, pitch: 0, roll: 0 };
   wind = new T.Vector3(); gust = new T.Vector3();
@@ -64,54 +62,98 @@ export class Game {
   onStrike: (s: Strike, n: number) => void = () => {};
   onEnd: (e: End) => void = () => {};
   onLanded: () => void = () => {};
+  onMap: () => void = () => {};
+  onCool: () => void = () => {};
+  onSplit: (text: string, ahead: boolean) => void = () => {};
 
   constructor(readonly canvas: HTMLCanvasElement, private input: Input) {
     this.renderer = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     this.renderer.toneMapping = T.ACESFilmicToneMapping;
     this.renderer.shadowMap.enabled = settings.shadows; this.renderer.shadowMap.type = T.PCFShadowMap;
-    this.view = new WorldView(this.buildings, this.trees, this.people, settings.shadows, this.renderer);
-    for (const m of Object.values(this.models)) this.view.scene.add(m.root);
     const g = new T.BoxGeometry(0.03, 0.006, 0.05), m = new T.MeshStandardMaterial({ color: 0x24272b, roughness: 0.6 });
-    for (let i = 0; i < 12; i++) { const mesh = new T.Mesh(g, m); mesh.castShadow = true; mesh.visible = false; mesh.scale.setScalar(0.5 + (i % 4) * 0.35); this.view.scene.add(mesh); this.debris.push({ mesh, v: new T.Vector3() }); }
+    for (let i = 0; i < 12; i++) { const mesh = new T.Mesh(g, m); mesh.castShadow = true; mesh.visible = false; mesh.scale.setScalar(0.5 + (i % 4) * 0.35); this.debris.push({ mesh, v: new T.Vector3() }); }
     this.reset();
   }
 
+  /** Builds the chosen map and drone. Nothing happens if they are already there. */
+  private build() {
+    if (this.loaded !== settings.map) {
+      L.loadMap(settings.map); this.loaded = settings.map;
+      this.buildings = L.makeBuildings(); this.trees = L.makeTrees(); this.people = L.makePeople(); this.colliders = new ColliderWorld(this.buildings, this.trees);
+      if (this.view) { for (const o of [this.model?.root, this.ghostModel, ...this.debris.map((d) => d.mesh)]) o?.removeFromParent(); this.view.dispose(); }
+      this.view = new WorldView(this.buildings, this.trees, this.people, settings.shadows, this.renderer);
+      for (const d of this.debris) this.view.scene.add(d.mesh);
+      this.onMap();
+    }
+    this.craft = craftOf(settings.craft); const paint = PAINTS[settings.paint]?.level <= level() ? settings.paint : 0, key = `${this.craft.id}.${paint}`;
+    if (this.modelKey !== key) { this.model?.root.removeFromParent(); this.model = craftModel(this.craft.id, PAINTS[paint].color); this.modelKey = key; }
+    this.view.scene.add(this.model.root);
+  }
+  needsLoad() { return this.loaded !== settings.map; }
+
   /** The wreck is still dropping, before the game over screen. */
   get falling() { return this.wreck > 0.35; }
-  get isFpv() { return settings.craft === 'fpv'; }
+  get crashed() { return !!this.over && this.over.kind !== 'strikes' && this.over.kind !== 'finish'; }
+  /** Country rules only apply to free flying. Game modes never use them. */
+  get rulesOn() { return settings.rules && settings.mode === 'free'; }
+  get training() { return settings.training && settings.mode === 'free'; }
+  get beginner() { return settings.beginner && settings.mode === 'free' && !this.isFpv; }
+  get isFpv() { return this.craft.kind === 'fpv'; }
   get pos() { return this.isFpv ? this.fpv.pos : this.atom.pos; }
   get vel() { return this.isFpv ? this.fpv.vel : this.atom.vel; }
   get yaw() { return this.isFpv ? this.fpv.heading : this.atom.yaw; }
   get airborne() { return this.isFpv ? this.fpv.flying : this.atom.airborne; }
   get battery() { return this.isFpv ? this.fpv.battery : this.atom.battery; }
   get agl() { return this.pos.y - Math.max(L.terrain(this.pos.x, this.pos.z), L.isWater(this.pos.x, this.pos.z) ? L.WATER_Y : -99); }
-  get limits() { return settings.beginner ? { height: 30, distance: 30 } : { height: settings.maxHeight, distance: settings.maxDistance }; }
+  get limits() { return this.beginner ? { height: 30, distance: 30 } : !this.rulesOn ? { height: 500, distance: 900 } : { height: settings.maxHeight, distance: settings.maxDistance }; }
   get attitude() {
     if (!this.isFpv) return { pitch: this.atom.pitch, roll: this.atom.roll };
     const e = new T.Euler().setFromQuaternion(this.fpv.q, 'YXZ'); return { pitch: -e.x, roll: -e.z };
   }
-  get nextGate() { return settings.training && this.gate < L.GATES.length ? L.GATES[this.gate] : null; }
+  get nextGate() { return this.training && this.gate < L.GATES.length ? L.GATES[this.gate] : null; }
+  /** Where to go next: a ring or the closest star. */
+  get target(): { x: number; y: number; z: number } | null {
+    const r = this.run, up = (g: L.Gate) => ({ x: g.x, y: L.terrain(g.x, g.z) + g.y, z: g.z }); if (this.over) return null;
+    if (r?.mode === 'race') return r.next < r.course.length ? up(r.course[r.next]) : null;
+    if (r?.mode === 'stars') return r.stars.reduce((a, b) => (this.pos.distanceToSquared(b) < this.pos.distanceToSquared(a) ? b : a));
+    return this.nextGate ? up(this.nextGate) : null;
+  }
 
   reset() {
+    this.build(); this.replay = null; this.tape.clear();
     if (settings.region) this.region = region(settings.region);
-    this.atom = new Atom(); this.atom.mode = settings.beginner ? 'V' : 'N';
+    this.atom = new Atom(this.isFpv ? undefined : (this.craft as GpsCraft)); this.atom.mode = this.beginner ? 'V' : 'N'; this.atom.free = !this.rulesOn && !this.beginner;
     this.atom.home.set(0, L.terrain(0, 0), 0); this.atom.pos.copy(this.atom.home);
-    this.fpv = new Fpv(); this.fpv.acro = settings.acro; this.fpv.rate = settings.rate; this.tricks = new TrickTracker(); this.inFrame = this.inTunnel = false; this.debris.forEach((d) => (d.mesh.visible = false)); this.fpv.reset(0, L.terrain(0, 0), 0);
+    this.fpv = new Fpv(this.isFpv ? (this.craft as FpvCraft) : undefined); this.fpv.acro = settings.acro; this.fpv.rate = settings.rate; this.tricks = new TrickTracker(); this.inFrame = this.inTunnel = -1; this.close = 0; this.closeAt = -9; this.debris.forEach((d) => (d.mesh.visible = false)); this.fpv.reset(0, L.terrain(0, 0), 0);
     this.referee = new Referee(); this.violations = []; this.over = null; this.wreck = 0; this.paused = false;
     this.zoom = 1; this.flightTime = 0; this.travelled = 0; this.gate = 0; this.lowWarned = 0; this.trickCount = 0; this.counted = false; this.spin = 0; this.acc = 0;
-    this.seen.clear(); this.chase.set(0, 2.4, 6);
-    this.tasks = !settings.training ? [] : [
+    this.seen.clear(); this.chase.set(0, L.terrain(0, 0) + 2.4, 6);
+    const mode = settings.mode; this.run = mode === 'free' ? null : new Run(mode, L.COURSE, () => this.placeStar());
+    this.ghostModel?.removeFromParent(); this.ghostModel = null; this.path = []; this.ghost = mode === 'race' ? loadGhost(settings.map, this.craft.id) : null;
+    if (this.ghost) { const m = craftModel(this.craft.id, null).root, see = new T.MeshBasicMaterial({ color: 0x9fe8ff, transparent: true, opacity: 0.32, depthWrite: false }); m.traverse((o) => { if (o instanceof T.Mesh) { o.material = see; o.castShadow = false; } }); m.visible = false; this.ghostModel = m; this.view.scene.add(m); }
+    this.view.setRun(this.run);
+    this.tasks = !this.training ? [] : [
       { id: 'takeoff', label: 'Take off and hover', done: false },
-      { id: 'rings', label: 'Fly through the 5 orange rings in order', done: false },
+      ...(L.GATES.length ? [{ id: 'rings', label: 'Fly through the 5 orange rings in order', done: false }] : []),
       { id: 'down', label: this.isFpv ? 'Reach 40 m height' : 'Point the camera straight down above 20 m', done: false },
-      this.isFpv ? { id: 'trick', label: 'Land three tricks', done: false } : { id: 'crane', label: 'Photograph the crane from at least 20 m away', done: false },
+      this.isFpv ? { id: 'trick', label: 'Land three tricks', done: false } : L.CRANES.length ? { id: 'crane', label: 'Photograph the crane from at least 20 m away', done: false } : { id: 'photo', label: 'Take a photo from the air', done: false },
       { id: 'land', label: 'Land back on the H with no strikes', done: false },
     ];
-    this.view.setRegion(settings.rules ? this.region : null); this.view.nextGate(settings.training ? 0 : -1);
+    this.view.setRegion(this.rulesOn ? this.region : null); this.view.nextGate(this.training ? 0 : -1);
   }
+  /** A free spot for a star: in the open, above dry land or water, within reach of the drone. */
+  private placeStar(): Star {
+    const reach = 25 + this.craft.pace * 7;
+    for (let i = 0; i < 60; i++) {
+      const a = Math.random() * 6.283, d = 10 + Math.sqrt(Math.random()) * reach, x = Math.cos(a) * d, z = Math.sin(a) * d, y = Math.max(L.terrain(x, z), L.WATER_Y) + 2.5 + Math.random() * 11;
+      const near = this.colliders.nearest([x, y, z]); if (Math.hypot(x, z - L.PILOT.z) > 6 && (!near || near.d > 2.2) && !this.colliders.blocked([0, L.terrain(0, 0) + 12, 0], [x, y, z])) return { x, y, z };
+    }
+    return { x: 6 - Math.random() * 12, y: L.terrain(0, 0) + 6, z: -12 };
+  }
+  private earn(xp: number) { const up = addXp(xp); if (up) { const p = PAINTS.find((q) => q.level === up); this.onToast(`Level ${up}!${p ? ` New paint: ${p.name}` : ''}`); beep(1300, 120, 4, 120); } }
   private finish(id: string) {
     const t = this.tasks.find((q) => q.id === id); if (!t || t.done) return;
-    t.done = true; beep(1900, 80, 2, 110); this.onToast(`Done: ${t.label}`);
+    t.done = true; this.earn(15); beep(1900, 80, 2, 110); this.onToast(`Done: ${t.label}`);
   }
 
   // Commands from buttons, keys and sticks
@@ -132,27 +174,38 @@ export class Game {
   }
   setMode(m: FlightMode) {
     if (this.isFpv) return;
-    if (settings.beginner && m !== 'V') { this.onToast('Beginner Mode only allows Video Mode'); return; }
+    if (this.beginner && m !== 'V') { this.onToast('Beginner Mode only allows Video Mode'); return; }
     const why = this.atom.setMode(m); if (why) this.onToast(why); else beep(1500, 50);
   }
   flip(k: Flip) { if (this.isFpv && !this.over && !this.paused && this.fpv.flip(k)) noiseBurst(320, 0.1, 1800); }
   private award(name: string) { this.gotTrick(this.tricks.award(name)); }
   private gotTrick(t: Trick) {
-    stats.tricks++; stats.best = Math.max(stats.best, this.tricks.score); beep(1200 + t.combo * 180, 70, 2, 80); this.onTrick(t);
+    stats.tricks++; stats.best = Math.max(stats.best, this.tricks.score); beep(1200 + t.combo * 180, 70, 2, 80); this.onTrick(t); this.earn(t.points / 20);
+    if (t.points >= 200 && t.name !== 'Close call') this.onCool();
     if (++this.trickCount >= 3) this.finish('trick');
   }
-  /** Flying in one side of the concrete building or the container tunnel and out of another. */
-  private gaps(p: T.Vector3) {
-    const f = L.FRAME, y = p.y - L.terrain(f.x, f.z), x = p.x - f.x, z = p.z - f.z, side = Math.abs(x) / f.w > Math.abs(z) / f.d ? (x > 0 ? 1 : 2) : z > 0 ? 3 : 4;
-    const face = y > f.floors * f.floor - 0.6 ? 5 : side, inside = Math.abs(x) < f.w / 2 && Math.abs(z) < f.d / 2 && y > 0 && y < f.floors * f.floor - 0.35;
-    if (inside !== this.inFrame) { this.inFrame = inside; if (inside) this.entry = face; else if (face !== this.entry) this.award('Building gap'); }
-    const u = L.TUNNEL, tx = Math.abs(p.x - u.x) < 3.2, tz = p.z - u.z, on = tx && Math.abs(tz) < 5 && p.y - L.terrain(u.x, u.z) < 5.2;
-    if (on !== this.inTunnel) { this.inTunnel = on; if (on) this.tunnelFrom = Math.sign(tz); else if (tx && Math.sign(tz) !== this.tunnelFrom) this.award('Container gap'); }
+  /** Flying in one side of a concrete building or container tunnel and out of another, or through any other opening. */
+  private gaps(p: T.Vector3, from: T.Vector3, dt: number) {
+    const f = L.FRAME, high = f.floors * f.floor;
+    L.FRAMES.forEach((at, i) => {
+      const y = p.y - L.terrain(at.x, at.z), x = p.x - at.x, z = p.z - at.z, side = Math.abs(x) / f.w > Math.abs(z) / f.d ? (x > 0 ? 1 : 2) : z > 0 ? 3 : 4, face = y > high - 0.6 ? 5 : side;
+      const inside = Math.abs(x) < f.w / 2 && Math.abs(z) < f.d / 2 && y > 0 && y < high - 0.35;
+      if (inside && this.inFrame !== i) { this.inFrame = i; this.entry = face; } else if (!inside && this.inFrame === i) { this.inFrame = -1; if (face !== this.entry) this.award('Building gap'); }
+    });
+    L.TUNNELS.forEach((u, i) => {
+      const tx = Math.abs(p.x - u.x) < 3.2, tz = p.z - u.z, on = tx && Math.abs(tz) < 5 && p.y - L.terrain(u.x, u.z) < 5.2;
+      if (on && this.inTunnel !== i) { this.inTunnel = i; this.tunnelFrom = Math.sign(tz); } else if (!on && this.inTunnel === i) { this.inTunnel = -1; if (tx && Math.sign(tz) !== this.tunnelFrom) this.award('Container gap'); }
+    });
+    for (const g of L.MAP.gaps) if (throughGap(g, from, p)) this.award(g.name);
+    // A close call: something solid went past within an arm's length, fast, and you got away with it.
+    if (this.close > 0 && (this.close -= dt) <= 0) this.award('Close call');
+    else if (this.close <= 0 && this.flightTime - this.closeAt > 3 && this.vel.length() > 9) { const n = this.colliders.nearest([p.x, p.y, p.z]); if (n && n.d < 0.8) { this.close = 0.5; this.closeAt = this.flightTime; } }
   }
   setAcro(v: boolean) { settings.acro = v; this.fpv.acro = v; }
 
   photographed() {
-    const top = new T.Vector3(L.CRANE.x - 8, L.CRANE.h * 0.75, L.CRANE.z), d = Math.hypot(this.pos.x - L.CRANE.x, this.pos.z - L.CRANE.z);
+    if (this.airborne) this.finish('photo'); const crane = L.CRANES[0]; if (!crane) return;
+    const top = new T.Vector3(crane.x - 8, L.terrain(crane.x, crane.z) + crane.h * 0.75, crane.z), d = Math.hypot(this.pos.x - crane.x, this.pos.z - crane.z);
     const p = top.clone().project(this.camera);
     if (!this.thirdPerson && this.airborne && p.z < 1 && Math.abs(p.x) < 0.9 && Math.abs(p.y) < 0.95 && d > 20 && d < 180 && top.clone().sub(this.camera.position).dot(this.camera.getWorldDirection(new T.Vector3())) > 0) this.finish('crane');
   }
@@ -160,7 +213,9 @@ export class Game {
   private end(kind: EndKind, title: string, detail: string, lesson: string) {
     if (this.over) return;
     this.over = { kind, title, detail, lesson, strikes: this.referee.strikes };
-    if (kind !== 'strikes') { stats.crashes++; noiseBurst(kind === 'water' ? 900 : 450, 0.5, kind === 'water' ? 700 : 2600); this.wreck = 1.7;
+    // A crash still counts what you had in a trick or star run. A race has to be finished.
+    if (this.run && this.run.mode !== 'race') this.over.result = this.score(this.run);
+    if (kind !== 'strikes') { stats.crashes++; noiseBurst(kind === 'water' ? 900 : 450, 0.5, kind === 'water' ? 700 : 2600); this.wreck = CUTSCENE;
       const v = this.vel.clone(), p = this.pos; this.tumble.set(5 + Math.random() * 9, 3, 6 + Math.random() * 8);
       for (const d of this.debris) { d.mesh.position.copy(p); d.mesh.visible = kind !== 'water'; d.v.copy(v).multiplyScalar(0.25 + Math.random() * 0.3).add(new T.Vector3(Math.random() - 0.5, Math.random() * 0.9 + 0.2, Math.random() - 0.5).multiplyScalar(4)); }
       this.vel.multiplyScalar(-0.22).add(new T.Vector3(0, 1.4, 0));
@@ -168,9 +223,38 @@ export class Game {
     saveStats();
   }
 
+  private score(r: Run): Result {
+    const value = r.mode === 'race' ? r.time : r.mode === 'tricks' ? this.tricks.score : r.count, t = targets(r.mode, r.course, this.craft.pace), old = bestOf(r.mode, settings.map, this.craft.id);
+    const counted = !settings.unbreakable, won: Medal = counted ? medal(r.mode, value, t) : 0, isBest = counted && record(r.mode, settings.map, this.craft.id, value, won), d = daily();
+    const isDaily = counted && won >= 2 && !d.done && d.mode === r.mode && d.map === settings.map && d.craft === this.craft.id;
+    if (isDaily) { stats.daily = d.day; stats.dailies++; }
+    const xp = counted ? [10, 40, 80, 150][won] + (isBest ? 25 : 0) + (isDaily ? DAILY_XP : 0) + (r.mode === 'stars' ? r.count * 5 : 0) : 0; this.earn(xp);
+    if (isBest && r.mode === 'race') saveGhost(settings.map, this.craft.id, { splits: r.splits, path: this.path });
+    return { value, medal: won, best: old?.value ?? null, isBest, xp, targets: t, daily: isDaily, counted };
+  }
+  /** The run ended the good way: the race is finished or the clock ran out. */
+  private complete(r: Run) {
+    const result = this.score(r), name = { race: 'Race complete', tricks: 'Time is up', stars: 'Time is up', free: '' }[r.mode];
+    this.over = { kind: 'finish', title: name, detail: MEDALS[result.medal], lesson: '', strikes: [], result }; this.wreck = 1.2; beep(1200, 130, result.medal + 1, 150); saveStats();
+  }
+  private progress(from: T.Vector3) {
+    const r = this.run; if (!r || this.over) return; const got = r.step(from, this.pos, this.airborne, STEP);
+    if (r.mode === 'race' && r.started && r.time >= (this.path.length / GHOST_SIZE) * GHOST_STEP) { const q = this.turn(new T.Quaternion()); this.path.push(this.pos.x, this.pos.y, this.pos.z, q.x, q.y, q.z, q.w); }
+    if (r.mode === 'race' && got) { const i = r.splits.length - 1, d = this.ghost && i ? r.splits[i] - this.ghost.splits[i] : null; if (d !== null) this.onSplit(`${d <= 0 ? '-' : '+'}${Math.abs(d).toFixed(2)}`, d <= 0); beep(1400 + i * 45, 90); this.earn(2); }
+    if (got === 'star') beep(1500 + (r.count % 8) * 120, 70, 2, 70);
+    if (got === 'done') this.complete(r);
+  }
+  private turn(q: T.Quaternion) { return this.isFpv ? q.copy(this.fpv.q) : q.setFromEuler(new T.Euler(-this.atom.pitch, -this.atom.yaw, -this.atom.roll, 'YXZ')); }
+  /** Bounces off a surface instead of breaking. Returns false when the hit was too hard. */
+  private bounce(r: number): boolean {
+    const p = this.pos, v = this.vel, n = this.colliders.nearest([p.x, p.y, p.z]), away = n ? new T.Vector3(...n.away) : new T.Vector3(); if (away.lengthSq() < 0.5) away.copy(v).multiplyScalar(-1).normalize();
+    const into = -v.dot(away); if (!settings.unbreakable && !(this.craft.guards && into < 5)) return false;
+    p.addScaledVector(away, Math.max(0.01, r - (n?.d ?? 0) + 0.01)); if (into > 0) { v.addScaledVector(away, into * 1.4); if (into > 1) { noiseBurst(90, 0.2, 1500); beep(300, 50); } } this.close = 0; return true;
+  }
+
   private physics(dt: number) {
-    const p = this.pos, t = this.time;
-    const w = settings.wind, a = 0.7 + Math.sin(t * 0.02) * 0.5, lift = 0.75 + Math.min(1, Math.max(0, p.y) / 60) * 0.35;
+    const p = this.pos, t = this.time, from = p.clone();
+    const w = settings.wind, a = 0.7 + Math.sin(t * 0.02) * 0.5, lift = 0.75 + Math.min(1, Math.max(0, p.y - L.terrain(0, 0)) / 60) * 0.35;
     this.wind.set(Math.sin(a), 0, Math.cos(a)).multiplyScalar(w * lift);
     this.gust.set(Math.sin(t * 0.9) + Math.sin(t * 2.3 + 1) * 0.6, 0, Math.sin(t * 1.1 + 2) + Math.sin(t * 1.9) * 0.6).multiplyScalar(w * 0.22);
     const support = this.colliders.support(p.x, p.y, p.z), water = L.isWater(p.x, p.z), ground = water ? Math.max(support, L.WATER_Y) : support;
@@ -179,11 +263,11 @@ export class Game {
       if (!this.fpv.flying && this.sticks.throttle > 0.5) this.takeoff();
       this.fpv.step(this.sticks, dt, this.wind.clone().add(this.gust), settings.drain);
       // Past the edge of the training area the signal fades, so the drone is turned back gently.
-      const r = Math.hypot(p.x, p.z); if (r > 620) { this.fpv.vel.x -= (p.x / r) * (r - 620) * dt; this.fpv.vel.z -= (p.z / r) * (r - 620) * dt; }
+      const r = Math.hypot(p.x, p.z), edge = this.rulesOn ? 620 : 900; if (r > edge) { this.fpv.vel.x -= (p.x / r) * (r - edge) * dt; this.fpv.vel.z -= (p.z / r) * (r - edge) * dt; }
     } else {
       const s = this.sticks, corner = Math.abs(s.yaw) > 0.55 && Math.abs(s.roll) > 0.55 && s.throttle < -0.55 && s.pitch < -0.55;
       if (this.atom.phase === 'ground' && corner) { this.csc += dt; if (this.csc > 0.8) { this.atom.home.copy(p); this.atom.phase = 'idle'; this.csc = 0; beep(1200, 80, 2); this.onToast('Motors started. Push the throttle up to take off'); } } else this.csc = 0;
-      const env: AtomEnv = { ground, wind: this.wind, gust: this.gust, maxHeight: this.limits.height, maxDistance: Math.min(600, this.limits.distance), rthHeight: Math.min(settings.rth, this.limits.height), drain: settings.drain, sensitivity: settings.sensitivity };
+      const env: AtomEnv = { ground, wind: this.wind, gust: this.gust, maxHeight: this.limits.height, maxDistance: Math.min(this.rulesOn ? 600 : 900, this.limits.distance), rthHeight: Math.min(settings.rth, this.limits.height), drain: settings.drain, sensitivity: settings.sensitivity };
       const before = this.atom.airborne; this.atom.step(s, dt, env); if (!before && this.atom.airborne) this.startFlight();
       if (this.atom.notice) { this.onToast(this.atom.notice); this.atom.notice = ''; }
       const g = this.atom.gimbal - this.input.gimbal * settings.gimbalSpeed * dt; this.atom.gimbal = Math.max(-90, Math.min(20, g));
@@ -193,20 +277,23 @@ export class Game {
 
     this.flightTime += dt; this.travelled += this.vel.length() * dt;
     let hit: string | null = null; // fast drones are checked at several points, so they cannot skip through thin wires
-    const bits = Math.max(1, Math.ceil((this.vel.length() * dt) / 0.12)), radius = this.isFpv ? 0.12 : 0.19;
-    for (let i = 0; i < bits && !hit; i++) hit = this.colliders.hit([p.x - this.vel.x * dt * (i / bits), p.y - this.vel.y * dt * (i / bits), p.z - this.vel.z * dt * (i / bits)], radius, t);
-    if (hit) return this.end('crash', 'You crashed', `Your drone hit ${hit}.`, this.advice(hit));
+    const bits = Math.max(1, Math.ceil((this.vel.length() * dt) / 0.12)), radius = (this.isFpv ? 0.12 : 0.19) * this.craft.size;
+    for (let i = bits - 1; i >= 0 && !hit; i--) { const k = i / bits, at: [number, number, number] = [p.x - this.vel.x * dt * k, p.y - this.vel.y * dt * k, p.z - this.vel.z * dt * k]; hit = this.colliders.hit(at, radius, t); if (hit) p.set(...at); }
+    if (hit && !this.bounce(radius)) return this.end('crash', 'You crashed', `Your drone hit ${hit}.`, this.advice(hit));
     if (p.y - ground < 2.2) {
       const near = (x: number, z: number) => Math.hypot(p.x - x, p.z - z) < 0.42 && p.y - L.terrain(x, z) < 1.95;
-      if (near(L.PILOT.x, L.PILOT.z)) return this.end('person', 'You hit yourself', 'Your drone flew into the pilot.', 'Take off and land a few steps away from yourself, with the nose pointing away from you.');
-      for (const q of this.people) if (near(q.x, q.z)) return this.end('person', 'You hit a person', 'Your drone flew into a pedestrian.', 'Even a drone under 250 g can cut skin or injure an eye. If people come close, climb, stop and wait. In real life, help the person first, then report the accident.');
+      if (near(L.PILOT.x, L.PILOT.z) && this.flightTime > 0.5) return this.end('person', 'You hit yourself', 'Your drone flew into the pilot.', 'Take off and land a few steps away from yourself, with the nose pointing away from you.');
+      for (const q of this.people) if (near(q.x, q.z)) return this.end('person', 'You hit a person', 'Your drone flew into a pedestrian.', 'Even a small drone can cut skin or injure an eye. If people come close, climb, stop and wait. In real life, help the person first, then report the accident.');
     }
-    if (this.isFpv) { for (const q of this.tricks.update(this.fpv.rates, this.fpv.upright, p.y, this.fpv.autoFlip, dt)) this.gotTrick(q); this.gaps(p); }
+    if (this.isFpv) { for (const q of this.tricks.update(this.fpv.rates, this.fpv.upright, p.y, this.fpv.autoFlip, dt)) this.gotTrick(q); this.gaps(p, from, dt); }
     const foot = this.isFpv ? 0.03 : 0.05;
     if (p.y - foot <= ground) {
-      if (water && ground <= L.WATER_Y + 0.01) return this.end('water', 'Lost in the lake', 'Your drone went into the water.', 'Height is hard to judge over smooth water. Watch the H number and stay above 5 m.');
+      if (water && ground <= L.WATER_Y + 0.01 && !settings.unbreakable) return this.end('water', L.MAP.sea ? 'Lost at sea' : 'Lost in the water', 'Your drone went into the water.', 'Height is hard to judge over smooth water. Watch the H number and stay above 5 m.');
       const flat = Math.hypot(this.vel.x, this.vel.z), tilt = this.isFpv ? this.fpv.tilt : 0;
-      if (-this.vel.y > 3.4 || flat > (this.isFpv ? 4 : 3) || tilt > 0.9) return this.end('crash', 'You crashed', `Your drone hit the ground at ${Math.round(this.vel.length() * 3.6)} km/h.`, 'Stop completely before you descend, and slow down for the last few metres.');
+      if (-this.vel.y > 3.4 || flat > (this.isFpv ? 4 : 3) || tilt > 0.9) {
+        if (settings.unbreakable || (this.craft.guards && this.vel.length() < 7 && tilt < 2)) { p.y = ground + foot + 0.02; this.vel.set(this.vel.x * 0.75, Math.abs(this.vel.y) * 0.45 + (tilt > 0.9 ? 2.5 : 0), this.vel.z * 0.75); if (this.isFpv && tilt > 0.9) this.fpv.level(); noiseBurst(80, 0.2, 1200); return; }
+        return this.end('crash', 'You crashed', `Your drone hit the ground at ${Math.round(this.vel.length() * 3.6)} km/h.`, 'Stop completely before you descend, and slow down for the last few metres.');
+      }
       const climbing = this.vel.y > 0 || (!this.isFpv && this.atom.phase === 'takeoff');
       if (!climbing && (this.isFpv ? this.sticks.throttle <= 0 : this.atom.phase === 'landing' || this.sticks.throttle < -0.1)) this.landed(ground);
       else { p.y = ground + foot + 0.001; if (this.vel.y < 0) this.vel.y = 0; }
@@ -215,7 +302,7 @@ export class Game {
   private landed(y: number) {
     if (this.isFpv) this.fpv.touchdown(y); else this.atom.touchdown(y);
     beep(900, 120);
-    if (this.referee.strikes.length === 0 && this.flightTime > 20) { stats.clean++; if (Math.hypot(this.pos.x, this.pos.z) < 3) this.finish('land'); }
+    if (this.referee.strikes.length === 0 && this.flightTime > 20) { stats.clean++; if (this.rulesOn) this.earn(10); if (Math.hypot(this.pos.x, this.pos.z) < 3) this.finish('land'); }
     saveStats(); this.onLanded();
   }
   private advice(hit: string) {
@@ -228,14 +315,14 @@ export class Game {
 
   private check(dt: number) {
     const p = this.pos;
-    if (!this.airborne || this.agl < 0.6 || !settings.rules) { this.violations = []; this.referee.update([], dt); if (settings.rules || !this.airborne || this.agl < 0.6) return; }
-    if (settings.rules) {
+    if (!this.airborne || this.agl < 0.6 || !this.rulesOn) { this.violations = []; this.referee.update([], dt); if (this.rulesOn || !this.airborne || this.agl < 0.6) return; }
+    if (this.rulesOn) {
       let ph = Infinity, pa = Infinity;
       for (const q of this.people) { const d = Math.hypot(p.x - q.x, p.z - q.z); ph = Math.min(ph, d); pa = Math.min(pa, Math.hypot(d, p.y - L.terrain(q.x, q.z) - 1)); }
       const v: [number, number, number] = [p.x, p.y, p.z];
       this.violations = evaluate(this.region, {
         x: p.x, z: p.z, agl: this.agl, zones: L.ZONES, personHorizontal: ph, personAny: pa, propertyDistance: this.region.property ? this.colliders.propertyDistance(v) : Infinity,
-        pilotDistance: Math.hypot(p.x - L.PILOT.x, p.y, p.z - L.PILOT.z), sightBlocked: this.colliders.blocked([L.PILOT.x, 1.7, L.PILOT.z], v),
+        pilotDistance: Math.hypot(p.x - L.PILOT.x, p.y - L.terrain(0, 7), p.z - L.PILOT.z), sightBlocked: this.colliders.blocked([L.PILOT.x, L.terrain(L.PILOT.x, L.PILOT.z) + 1.7, L.PILOT.z], v),
       });
       for (const s of this.referee.update(this.violations, dt)) { beep(620, 220, 3, 260); this.onStrike(s, this.referee.strikes.length); }
       if (this.referee.out) {
@@ -243,18 +330,18 @@ export class Game {
         return this.end('strikes', 'Three strikes', last.reason === 'too long' ? `You kept breaking the rules for ${this.region.name} for too long.` : `You broke the same ${this.region.name} rule too many times.`, last.violation.text);
       }
     }
-    if (settings.training) this.teach(p);
+    if (this.training) this.teach(p);
     if (!this.isFpv) {
       const b = this.atom.battery;
-      if (b <= 20 && this.lowWarned < 1) { this.lowWarned = 1; if (this.atom.phase === 'fly' && this.atom.homeDistance > 20) { this.atom.returnHome(); this.onToast('Low battery. Returning home'); } beep(900, 200, 3, 400); }
-      if (b <= 7 && this.lowWarned < 2) { this.lowWarned = 2; this.atom.land(); this.onToast('Battery critical. Landing now'); beep(900, 200, 6, 300); }
+      if (b <= 20 && this.lowWarned < 1) { this.lowWarned = 1; if (this.rulesOn && this.atom.phase === 'fly' && this.atom.homeDistance > 20) { this.atom.returnHome(); this.onToast('Low battery. Returning home'); } else if (!this.rulesOn) this.onToast('Low battery'); beep(900, 200, 3, 400); }
+      if (b <= 7 && this.lowWarned < 2 && this.rulesOn) { this.lowWarned = 2; this.atom.land(); this.onToast('Battery critical. Landing now'); beep(900, 200, 6, 300); }
     } else if (this.fpv.battery < 20 && this.lowWarned < 1) { this.lowWarned = 1; this.onToast('Low battery. Land now'); beep(900, 200, 3, 400); }
   }
 
   private teach(p: T.Vector3) {
     // Teaching cards: each one appears once per flight.
-    if (settings.rules) for (const q of approaching(this.region, L.ZONES, p.x, p.z)) if (!this.seen.has(q.id)) { this.seen.add(q.id); const r = this.region.zones[q.id]!; this.onLesson({ title: `${q.name} ahead`, text: r.text }); beep(1000, 90); }
-    for (const o of OBSTACLES) if (!this.seen.has(o.title) && Math.hypot(p.x - o.x, p.z - o.z) < o.r) { this.seen.add(o.title); this.onLesson(o); break; }
+    if (this.rulesOn) for (const q of approaching(this.region, L.ZONES, p.x, p.z)) if (!this.seen.has(q.id)) { this.seen.add(q.id); const r = this.region.zones[q.id]!; this.onLesson({ title: `${q.name} ahead`, text: r.text }); beep(1000, 90); }
+    for (const o of L.MAP.lessons) if (!this.seen.has(o.title) && Math.hypot(p.x - o.x, p.z - o.z) < o.r) { this.seen.add(o.title); this.onLesson(o); break; }
     if (this.isFpv && !this.seen.has('fpv')) { this.seen.add('fpv'); this.onLesson({ title: 'Flying FPV', text: 'With goggles on you cannot watch the sky. Most countries require a spotter standing next to you who can see the drone.' }); }
 
     if (this.agl > 1 && this.flightTime > 4) this.finish('takeoff');
@@ -264,29 +351,31 @@ export class Game {
   /** Advance and draw one frame. */
   frame(real: number) {
     const dt = Math.min(real, 0.1);
+    if (this.replay) { this.playback(dt); this.adapt(real); return; }
     if (this.running && !this.paused) {
       this.time += dt; L.walkPeople(this.people, this.time);
       this.sticks = this.input.read(dt);
       if (!this.over) {
         this.acc += dt;
         while (this.acc >= STEP && !this.over) {
-          const z0 = this.pos.z; this.acc -= STEP; this.physics(STEP);
-          for (let i = 0; i < L.GATES.length; i++) {
-            const g = L.GATES[i]; if ((z0 - g.z) * (this.pos.z - g.z) > 0 || z0 === this.pos.z || this.over || Math.hypot(this.pos.x - g.x, this.pos.y - L.terrain(g.x, g.z) - g.y) > g.r) continue;
+          const from = this.pos.clone(); this.acc -= STEP; this.physics(STEP); this.progress(from);
+          for (let i = 0; i < L.GATES.length && !this.over; i++) {
+            const g = L.GATES[i]; if (!through(g, from, this.pos)) continue;
             if (this.isFpv) this.award('Ring gap');
-            if (settings.training && i === this.gate) { this.gate++; beep(1500 + this.gate * 150, 90); this.view.nextGate(this.gate); if (this.gate === L.GATES.length) this.finish('rings'); else this.onToast(`Ring ${this.gate} of ${L.GATES.length}`); }
+            if (this.training && i === this.gate) { this.gate++; beep(1500 + this.gate * 150, 90); this.view.nextGate(this.gate); if (this.gate === L.GATES.length) this.finish('rings'); else this.onToast(`Ring ${this.gate} of ${L.GATES.length}`); }
           }
         }
         if (this.airborne) { stats.seconds += dt; stats.metres += this.vel.length() * dt; }
         this.checkAcc += dt; if (this.checkAcc > 0.1 && !this.over) { this.check(this.checkAcc); this.checkAcc = 0; }
-      } else if (this.wreck > 0) { this.wreck -= dt; if (this.over.kind !== 'strikes') this.fall(dt); if (this.wreck <= 0) this.onEnd(this.over); }
+      } else if (this.wreck > 0) { this.wreck -= dt; if (this.crashed) { const left = CUTSCENE - this.wreck; this.fall(dt * (left < 1 ? 0.3 : 1)); } if (this.wreck <= 0) this.onEnd(this.over); }
       this.strong = settings.wind >= 5.5;
     }
     if (!this.over) this.wreckSpin.identity();
     const on = this.running && !this.paused && !this.over && (this.airborne || this.atom.phase === 'idle');
     this.spin += ((on ? 1 : 0) - this.spin) * Math.min(1, dt * 6);
-    this.pose(dt); this.view.update(this.time, this.pos, this.camera.position);
-    motors(on ? (this.isFpv && this.airborne ? 0.25 + Math.min(1, this.fpv.thrust / 32) * 1.1 + Math.min(0.2, this.fpv.rates.length() * 0.012) : 0.4 + Math.min(1, this.vel.length() / 20) * 0.6) : 0, this.isFpv, this.thirdPerson ? 4 : 1);
+    this.pose(dt); this.showGhost(); this.view.update(this.time, this.pos, this.camera.position, this.run);
+    if (this.running && !this.paused && (!this.over || this.wreck > 0)) this.tape.add(this.time, (r) => this.keep(r));
+    motors(on ? (this.isFpv && this.airborne ? 0.25 + Math.min(1, this.fpv.thrust / 32) * 1.1 + Math.min(0.2, this.fpv.rates.length() * 0.012) : 0.4 + Math.min(1, this.vel.length() / 20) * 0.6) : 0, this.craft.pitch * (this.isFpv ? 230 : 165), this.thirdPerson ? 4 : 1);
     this.render(); this.adapt(real);
   }
   /** Lowers the picture resolution when the device cannot keep up. */
@@ -303,21 +392,69 @@ export class Game {
     for (const d of this.debris) if (d.mesh.visible && !drop(d.mesh.position, d.v)) { d.mesh.rotation.x += dt * 14; d.mesh.rotation.z += dt * 11; }
     this.wreckSpin.multiply(new T.Quaternion().setFromEuler(new T.Euler(this.tumble.x * dt, this.tumble.y * dt, this.tumble.z * dt)));
   }
+  private showGhost() {
+    const m = this.ghostModel, g = this.ghost, r = this.run; if (!m || !g || !r) return;
+    const n = g.path.length / GHOST_SIZE, i = r.time / GHOST_STEP, a = Math.min(n - 1, Math.floor(i)), b = Math.min(n - 1, a + 1), k = i - Math.floor(i); m.visible = r.started && !this.over && i < n; if (!m.visible) return;
+    const v = (j: number) => new T.Vector3().fromArray(g.path, j * GHOST_SIZE), q = (j: number) => new T.Quaternion().fromArray(g.path, j * GHOST_SIZE + 3);
+    m.position.copy(v(a)).lerp(v(b), k); m.quaternion.copy(q(a)).slerp(q(b), k);
+  }
+
+  // Instant replay
+  private keep(r: Float32Array) {
+    const m = this.model, c = this.camera; m.root.position.toArray(r, F.pos); m.root.quaternion.toArray(r, F.quat); r[F.gimbal] = m.gimbal?.rotation.x ?? 0;
+    c.position.toArray(r, F.cam); c.quaternion.toArray(r, F.camQ); r[F.fov] = c.fov; r[F.spin] = this.spin; r[F.shown] = m.root.visible ? 1 : 0; r[F.next] = this.run?.next ?? 0;
+    this.debris.forEach((d, i) => { const o = F.bits + i * 6; if (d.mesh.visible) d.mesh.position.toArray(r, o); else r[o] = 1e6; r[o + 3] = d.mesh.rotation.x; r[o + 5] = d.mesh.rotation.z; });
+  }
+  /** Starts a replay of the last few seconds. The flight waits until endReplay. */
+  startReplay(seconds: number, cam: ReplayCam, speed: number) { const to = this.tape.end, from = Math.max(this.tape.start, to - seconds); this.replay = { from, to, t: from, speed, cam, playing: true, loop: true }; this.track.set(1e9, 0, 0); }
+  endReplay() { this.replay = null; this.track.set(1e9, 0, 0); this.debris.forEach((d) => (d.mesh.visible = this.crashed && this.over!.kind !== 'water')); if (this.crashed) this.debris.forEach((d) => (d.mesh.visible = d.mesh.position.x < 1e5)); }
+  private track = new T.Vector3(1e9, 0, 0);
+  private playback(dt: number) {
+    const R = this.replay!; if (R.playing) R.t += dt * R.speed;
+    if (R.t >= R.to) { const f = R.onEnd; R.onEnd = undefined; if (f) { R.t = R.to; f(); } else if (R.loop) { R.t = R.from; this.track.set(1e9, 0, 0); } else { R.t = R.to; R.playing = false; } }
+    const s = this.tape.find(R.t); if (!s) return; const { a, b, k } = s, m = this.model, c = this.camera, V = (r: Float32Array, i: number) => new T.Vector3(r[i], r[i + 1], r[i + 2]), Q = (r: Float32Array, i: number) => new T.Quaternion(r[i], r[i + 1], r[i + 2], r[i + 3]);
+    const p = V(a, F.pos).lerp(V(b, F.pos), k), q = Q(a, F.quat).slerp(Q(b, F.quat), k);
+    m.root.position.copy(p); m.root.quaternion.copy(q); if (m.gimbal) m.gimbal.rotation.x = a[F.gimbal]; m.root.visible = R.cam !== 'flown' || a[F.shown] > 0; m.spin(a[F.spin], dt * R.speed); if (this.ghostModel) this.ghostModel.visible = false;
+    this.debris.forEach((d, i) => { const o = F.bits + i * 6; d.mesh.visible = a[o] < 1e5 && b[o] < 1e5; d.mesh.position.copy(V(a, o)).lerp(V(b, o), k); d.mesh.rotation.set(a[o + 3], 0, a[o + 5]); });
+    const far = 1.2 * Math.max(0.6, this.craft.size), floor = (v: T.Vector3) => { v.y = Math.max(v.y, L.terrain(v.x, v.z) + 0.3, L.isWater(v.x, v.z) ? L.WATER_Y + 0.4 : -99); return v; };
+    if (R.cam === 'flown') { c.position.copy(V(a, F.cam)).lerp(V(b, F.cam), k); c.quaternion.copy(Q(a, F.camQ)).slerp(Q(b, F.camQ), k); c.fov = a[F.fov]; }
+    else {
+      let at: T.Vector3;
+      if (R.cam === 'orbit') { const w = (R.t - R.from) * 0.55 + 0.8; at = this.clear(p, new T.Vector3(p.x + Math.cos(w) * far * 1.5, p.y + 0.7, p.z + Math.sin(w) * far * 1.5)); c.fov = 48; }
+      else if (R.cam === 'chase') {
+        const h = this.tape.find(Math.max(R.from, R.t - 0.35))!, back = p.clone().sub(V(h.a, F.pos)).setY(0), f = new T.Vector3(0, 0, -1).applyQuaternion(q).setY(0), dir = (back.length() > 0.4 ? back : f.lengthSq() > 0.05 ? f : new T.Vector3(0, 0, -1)).normalize();
+        at = p.clone().addScaledVector(dir, -far * 1.25); at.y += far * 0.42; at = this.track.x > 1e8 ? at : this.track.clone().lerp(at, 1 - Math.exp(-dt * R.speed * 9)); if (at.distanceTo(p) > far * 2.1) at.sub(p).setLength(far * 2.1).add(p); c.fov = 55;
+      } else { // stands still like a camera crew, and moves on once the drone is far away
+        at = this.track.clone(); const d = at.distanceTo(p);
+        if (d > 32) { const h = this.tape.find(Math.min(R.to, R.t + 0.9))!, n = V(h.a, F.pos), side = n.clone().sub(p).setY(0); if (side.lengthSq() < 1) side.set(1, 0, 0); side.normalize(); at = this.clear(n, n.clone().add(new T.Vector3(-side.z * 4.5, 0.6, side.x * 4.5))); }
+        c.fov = Math.max(9, Math.min(55, 480 / Math.max(6, at.distanceTo(p) * 1.6)));
+      }
+      this.track.copy(floor(at)); c.position.copy(this.track); c.up.set(0, 1, 0); c.lookAt(p.x, p.y + 0.05, p.z);
+    }
+    c.updateProjectionMatrix(); L.walkPeople(this.people, R.t); this.view.update(R.t, p, c.position, this.run && Object.assign(Object.create(this.run) as Run, { next: a[F.next] })); motors(R.playing ? 0.45 : 0, this.craft.pitch * (this.isFpv ? 230 : 165) * R.speed, 4); this.render();
+  }
+  /** Pulls a camera towards the drone until nothing solid is in between. */
+  private clear(p: T.Vector3, at: T.Vector3) {
+    const out = p.clone(); for (let i = 1; i <= 12; i++) { const q = p.clone().lerp(at, i / 12); if (i > 3 && (this.colliders.hit([q.x, q.y, q.z], 0.22, -99) || q.y < L.terrain(q.x, q.z) + 0.15)) break; out.copy(q); } return out;
+  }
+
   render() { this.renderer.toneMappingExposure = 0.62 * this.exposure; this.renderer.render(this.view.scene, this.camera); }
 
   private pose(dt: number) {
-    const p = this.pos, k = this.isFpv ? 'fpv' : 'atom', m = this.models[k];
-    for (const [n, q] of Object.entries(this.models)) q.root.visible = n === k && (this.thirdPerson || !!this.over);
-    m.root.position.copy(p).y += this.isFpv ? 0.012 : 0.05;
-    if (this.isFpv) m.root.quaternion.copy(this.fpv.q); else m.root.rotation.set(-this.atom.pitch, -this.atom.yaw, -this.atom.roll, 'YXZ');
-    if (this.over && this.over.kind !== 'strikes') m.root.quaternion.multiply(this.wreckSpin);
+    const p = this.pos, m = this.model, size = Math.max(0.6, this.craft.size);
+    m.root.visible = this.thirdPerson || !!this.over;
+    m.root.position.copy(p).y += this.isFpv ? 0.012 : 0.05 * this.craft.size;
+    this.turn(m.root.quaternion); if (this.crashed) m.root.quaternion.multiply(this.wreckSpin);
     if (m.gimbal) m.gimbal.rotation.x = this.atom.gimbal * DEG + this.atom.pitch;
     m.spin(this.spin, dt); m.lights.forEach((l, i) => (l.emissiveIntensity = i > 1 && Math.sin(this.time * 6) < 0 ? 0.1 : 2.5));
 
     const c = this.camera; let zoom = 1;
-    if (this.thirdPerson || (this.over && this.over.kind !== 'strikes')) {
-      const back = this.isFpv ? 1.35 : 1.35, yaw = this.yaw, want = new T.Vector3(p.x - Math.sin(yaw) * back, p.y + 0.45, p.z + Math.cos(yaw) * back);
-      if (!this.over) this.chase.lerp(want, 1 - Math.exp(-dt * 10)); const lag = this.isFpv ? 2.2 : 1.2; if (this.chase.distanceTo(want) > lag) this.chase.copy(want).addScaledVector(this.chase.clone().sub(want).normalize(), lag);
+    if (this.crashed) { // the crash is shown from outside, circling slowly
+      const w = Math.atan2(this.chase.z - p.z, this.chase.x - p.x) + dt * 0.45, far = 1.7 * size; this.chase.set(p.x + Math.cos(w) * far, p.y + 0.55 * size, p.z + Math.sin(w) * far);
+      const at = this.clear(p, this.chase); at.y = Math.max(at.y, L.terrain(at.x, at.z) + 0.25, L.isWater(at.x, at.z) ? L.WATER_Y + 0.3 : -99); c.position.lerp(at, this.wreck > CUTSCENE - 0.05 ? 1 : 1 - Math.exp(-dt * 9)); c.up.set(0, 1, 0); c.lookAt(p.x, p.y + 0.04, p.z);
+    } else if (this.thirdPerson) {
+      const back = 1.35 * size, yaw = this.yaw, want = new T.Vector3(p.x - Math.sin(yaw) * back, p.y + 0.45 * size, p.z + Math.cos(yaw) * back);
+      if (!this.over) this.chase.lerp(want, 1 - Math.exp(-dt * 10)); const lag = (this.isFpv ? 2.2 : 1.2) * size; if (this.chase.distanceTo(want) > lag) this.chase.copy(want).addScaledVector(this.chase.clone().sub(want).normalize(), lag);
       const floor = L.terrain(this.chase.x, this.chase.z) + 0.25; c.position.copy(this.chase); if (c.position.y < floor) c.position.y = floor;
       c.up.set(0, 1, 0); c.lookAt(p.x + Math.sin(yaw) * 1.5, p.y + 0.12, p.z - Math.cos(yaw) * 1.5);
     } else if (this.isFpv) {
@@ -328,8 +465,8 @@ export class Game {
       c.position.set(p.x + Math.sin(this.yaw) * 0.12, p.y + 0.055, p.z - Math.cos(this.yaw) * 0.12);
       c.rotation.set(this.atom.gimbal * DEG, -this.yaw, 0, 'YXZ'); zoom = this.zoom;
     }
-    const tan = (LENS / zoom) * Math.max(1, (16 / 9) / c.aspect);
-    c.fov = (2 * Math.atan(this.thirdPerson || this.over ? 0.52 : tan)) / DEG; c.updateProjectionMatrix();
+    const tan = (lensTan(this.isFpv ? 79.4 : this.craft.lens) / zoom) * Math.max(1, (16 / 9) / c.aspect);
+    c.fov = (2 * Math.atan(this.thirdPerson || this.crashed ? 0.52 : tan)) / DEG; c.updateProjectionMatrix();
   }
   resize(w: number, h: number) {
     if (w < 2 || h < 2) return;

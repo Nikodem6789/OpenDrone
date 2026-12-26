@@ -3,7 +3,7 @@ import type { Vector3 } from 'three';
 export interface Trick { name: string; points: number; combo: number }
 const POINTS: Record<string, number> = {
   'Front flip': 100, 'Back flip': 100, 'Left roll': 100, 'Right roll': 100, '360 spin': 80,
-  'Power loop': 300, 'Split-S': 250, 'Immelmann': 250, 'Inverted flight': 150, 'Ring gap': 200, 'Building gap': 300, 'Container gap': 300,
+  'Power loop': 300, 'Split-S': 250, 'Immelmann': 250, 'Inverted flight': 150, 'Ring gap': 200, 'Building gap': 300, 'Container gap': 300, 'Arch gap': 250, 'Bridge gap': 300, 'Close call': 60,
 };
 const NEARLY = 5.6;  // radians, a touch short of a full turn
 export const COMBO_TIME = 4;

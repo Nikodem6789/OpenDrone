@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import { Vector3 } from 'three';
 import { Atom, MODES, type AtomEnv, type Sticks } from '../src/sim/atom';
 import { Fpv } from '../src/sim/fpv';
@@ -6,8 +6,18 @@ import { TrickTracker } from '../src/sim/tricks';
 import { evaluate, region, REGIONS, type FlightContext } from '../src/sim/rules';
 import { Referee, GRACE, MAX_STRIKES } from '../src/sim/referee';
 import { ColliderWorld } from '../src/sim/colliders';
-import { FRAME, TUNNEL, GATES, ZONES, isWater, makeBuildings, makePeople, makeTrees, terrain, zone, PILOT } from '../src/sim/layout';
+import * as L from '../src/sim/layout';
+import { COURSE, FRAMES, TUNNELS, GATES, ZONES, isWater, loadMap, makeBuildings, makePeople, makeTrees, terrain, PILOT } from '../src/sim/layout';
+import { MAPS, type Gate } from '../src/sim/maps';
+import { CRAFTS, craftOf, topSpeed } from '../src/sim/craft';
+import { STAR_BONUS, STAR_TIME, Run, levelAt, medal, targets, through, throughGap, xpFor } from '../src/sim/run';
+import type { FpvCraft } from '../src/sim/fpv';
+import type { GpsCraft } from '../src/sim/atom';
 
+const zone = (id: Parameters<typeof L.zone>[0]) => L.zone(id)!;
+const FRAME = FRAMES[0], TUNNEL = TUNNELS[0];
+
+beforeAll(() => loadMap('valley'));
 const none: Sticks = { throttle: 0, yaw: 0, pitch: 0, roll: 0 };
 const env = (o: Partial<AtomEnv> = {}): AtomEnv => ({ ground: 0, wind: new Vector3(), gust: new Vector3(), maxHeight: 120, maxDistance: 500, rthHeight: 30, drain: 1, sensitivity: 1, ...o });
 const run = (a: Atom, s: Partial<Sticks>, sec: number, e = env()) => { for (let t = 0; t < sec; t += 1 / 120) a.step({ ...none, ...s }, 1 / 120, e); };
@@ -162,5 +172,72 @@ describe('training area', () => {
   it('blocks sight behind a tall building', () => {
     const b = makeBuildings().find((q) => q.x > 200 && q.h > 15)!;
     const k = 1 + 25 / Math.hypot(b.x, b.z); expect(world.blocked([0, 1.7, 7], [b.x * k, 4, b.z * k])).toBe(true);
+  });
+});
+
+describe('hangar', () => {
+  it.each(CRAFTS.filter((c) => c.kind === 'gps').map((c) => [c.name, c] as const))('%s reaches its top speed and can return home', (_, c) => {
+    const a = new Atom(c as GpsCraft); a.phase = 'fly'; a.pos.y = 30; a.mode = 'S'; run(a, { pitch: 1 }, 14, env({ maxDistance: 1e6 })); expect(-a.vel.z).toBeCloseTo(topSpeed(c), 0);
+    a.pos.set(40, 30, 0); a.returnHome(); for (let t = 0; t < 200 && (a.phase as string) !== 'ground'; t += 1 / 120) { a.step(none, 1 / 120, env()); if (a.pos.y <= 0) a.touchdown(0); }
+    expect(a.phase).toBe('ground'); expect(a.homeDistance).toBeLessThan(1.5);
+  });
+  it.each(CRAFTS.filter((c) => c.kind === 'fpv').map((c) => [c.name, c] as const))('%s hovers, flips and rolls', (_, c) => {
+    const f = new Fpv(c as FpvCraft), t = new TrickTracker(), seen: string[] = []; f.pos.y = 60; f.flying = true; f.thrust = 9.81; f.flip('back');
+    for (let i = 0; i < 480; i++) { f.step(none, 1 / 240, new Vector3(), 1); seen.push(...t.update(f.rates, f.upright, f.pos.y, true, 1 / 240).map((q) => q.name)); }
+    expect(seen).toEqual(['Back flip']); expect(f.tilt).toBeLessThan(0.1); expect(Math.abs(f.pos.y - 60)).toBeLessThan(3);
+    const g = new Fpv(c as FpvCraft); g.acro = true; g.pos.y = 90; g.flying = true; let rolled = false; const u = new TrickTracker();
+    for (let i = 0; i < 480; i++) { g.step({ ...none, roll: 1, throttle: 0.2 }, 1 / 240, new Vector3(), 1); rolled ||= u.update(g.rates, g.upright, g.pos.y, false, 1 / 240).some((q) => q.name === 'Right roll'); }
+    expect(rolled).toBe(true);
+  });
+  it('tops out near the published 27 m/s in the Avata 2', () => { expect(Math.abs(topSpeed(craftOf('avata2')) - 27)).toBeLessThanOrEqual(1); });
+});
+
+describe.each(MAPS.map((m) => [m.name, m.id] as const))('map: %s', (_, id) => {
+  loadMap(id); const trees = makeTrees(), world = new ColliderWorld(makeBuildings(), trees); const people = makePeople();
+  const use = (f: () => void) => () => { loadMap(id); f(); };
+  const at = (g: { x: number; y: number; z: number }): [number, number, number] => [g.x, terrain(g.x, g.z) + g.y, g.z];
+  it('has a clear, dry and level takeoff spot', use(() => {
+    const y = terrain(0, 0); expect(isWater(0, 0)).toBe(false); for (let h = 0.4; h < 15; h += 0.4) expect(world.hit([0, y + h, 0], 0.5, 0)).toBeNull();
+    for (const [x, z] of [[2, 0], [-2, 0], [0, 2], [0, -2], [0, 7]]) expect(Math.abs(terrain(x, z) - y)).toBeLessThan(0.4);
+    for (const q of ZONES) expect(L.MAP.zones.length === 0 || Math.hypot(q.x, q.z) > 60).toBe(true); expect(people.every((p) => Math.hypot(p.x, p.z) > 20)).toBe(true);
+  }));
+  it('has a race with a clear line through every ring', use(() => {
+    const path = [{ x: 0, y: 3, z: 0 }, ...COURSE].map(at), bad: string[] = [];
+    path.slice(1).forEach((b, i) => { const a = path[i]; for (let t = 0; t <= 1; t += 0.02) { const p = a.map((v, k) => v + (b[k] - v) * t) as [number, number, number], hit = world.hit(p, 0.6, 0) ?? (p[1] < Math.max(L.isWater(p[0], p[2]) ? L.WATER_Y : -99, terrain(p[0], p[2])) + 1 ? 'the ground' : null); if (hit) bad.push(`ring ${i + 1} at ${t.toFixed(2)}: ${hit}`); } });
+    expect(bad).toEqual([]);
+  }));
+  it('has openings you can fly through', use(() => {
+    for (const g of L.MAP.gaps) {
+      const y = terrain(g.x, g.z) + g.y0 + (g.arch ? g.ry * 0.55 : 0), p = (d: number) => ({ x: g.x + Math.sin(g.a) * d, y, z: g.z - Math.cos(g.a) * d });
+      expect(throughGap(g, p(-1), p(1))).toBe(true); for (let d = -6; d <= 6; d += 0.5) { const q = p(d); expect(world.hit([q.x, q.y, q.z], 0.4, 0)).toBeNull(); }
+      expect(throughGap(g, { ...p(-1), y: y + 40 }, { ...p(1), y: y + 40 })).toBe(false);
+    }
+  }));
+  it('keeps trees and people out of buildings', use(() => {
+    expect(trees.length).toBeGreaterThan(80); const b = makeBuildings();
+    const inside = (x: number, z: number) => b.some((q) => Math.abs(x - q.x) < q.w / 2 && Math.abs(z - q.z) < q.d / 2);
+    expect(trees.some((t) => inside(t.x, t.z))).toBe(false); expect(people.filter((p) => inside(p.ax, p.az) || inside(p.bx, p.bz) || isWater(p.ax, p.az))).toEqual([]);
+  }));
+});
+
+describe('game modes', () => {
+  const ring = (z: number): Gate => ({ x: 0, y: 5, z, r: 3, a: 0 }), y = () => terrain(0, 0) + 5, P = (z: number, x = 0) => ({ x, y: y(), z });
+  it('counts a ring only when you go through the middle, from either side', () => {
+    loadMap('peak'); const g = ring(0); expect(through(g, P(1), P(-1))).toBe(true); expect(through(g, P(-1), P(1))).toBe(true); expect(through(g, P(1, 4), P(-1, 4))).toBe(false); expect(through(g, P(3), P(1))).toBe(false); loadMap('valley');
+  });
+  it('times a race from the first ring and wants the rings in order', () => {
+    const r = new Run('race', [ring(0), ring(-10), ring(-20)]);
+    expect(r.step(P(5), P(4), true, 1)).toBeNull(); expect(r.time).toBe(0); expect(r.step(P(-9), P(-11), true, 1)).toBeNull();
+    expect(r.step(P(1), P(-1), true, 0.1)).toBe('ring'); expect(r.step(P(-19), P(-21), true, 1)).toBeNull(); expect(r.step(P(-9), P(-11), true, 1)).toBe('ring'); expect(r.step(P(-19), P(-21), true, 1)).toBe('done'); expect(r.time).toBeCloseTo(3);
+  });
+  it('gives time for stars and ends when it runs out', () => {
+    let n = 0; const r = new Run('stars', [], () => ({ x: ++n * 100, y: 5, z: 0 })), s = { ...r.stars[0] };
+    expect(r.step(s, { ...s, x: 0 }, false, 5)).toBeNull(); expect(r.left).toBe(STAR_TIME); r.step(P(0), P(0), true, 10); expect(r.step(s, s, true, 0)).toBe('star'); expect(r.left).toBe(STAR_TIME - 10 + STAR_BONUS); expect(r.stars[0].x).not.toBe(s.x);
+    expect(r.step(P(0), P(0), true, 99)).toBe('done');
+  });
+  it('gives medals and levels in a sensible order', () => {
+    loadMap('valley'); const [b, s, g] = targets('race', COURSE, 10); expect(b).toBeGreaterThan(s); expect(s).toBeGreaterThan(g);
+    expect([b + 1, b, s, g].map((v) => medal('race', v, [b, s, g]))).toEqual([0, 1, 2, 3]); expect(medal('stars', 18, targets('stars', [], 0))).toBe(2);
+    for (let l = 1; l < 30; l++) { expect(levelAt(xpFor(l))).toBe(l); expect(xpFor(l + 1)).toBeGreaterThan(xpFor(l)); }
   });
 });

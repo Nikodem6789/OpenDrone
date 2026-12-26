@@ -1,10 +1,13 @@
 import type { Sticks } from './sim/atom';
 import type { Flip } from './sim/fpv';
 import { local } from './ui/dom';
+import { craftOf } from './sim/craft';
 import { settings } from './store';
 
-export type Action = 'takeoff' | 'rth' | 'view' | 'shutter' | 'V' | 'N' | 'S' | 'acro' | 'gimbal' | 'pause' | 'mapsize' | 'restart' | `flip-${Flip}`;
-const KEYS: Record<string, Action> = { KeyT: 'takeoff', KeyH: 'rth', KeyV: 'view', Space: 'shutter', Digit1: 'V', Digit2: 'N', Digit3: 'S', KeyF: 'acro', KeyC: 'gimbal', Escape: 'pause', KeyM: 'mapsize', KeyR: 'restart' };
+const fpv = () => craftOf(settings.craft).kind === 'fpv';
+
+export type Action = 'takeoff' | 'rth' | 'view' | 'shutter' | 'V' | 'N' | 'S' | 'acro' | 'gimbal' | 'pause' | 'mapsize' | 'restart' | 'replay' | `flip-${Flip}`;
+const KEYS: Record<string, Action> = { KeyT: 'takeoff', KeyH: 'rth', KeyV: 'view', Space: 'shutter', Digit1: 'V', Digit2: 'N', Digit3: 'S', KeyF: 'acro', KeyC: 'gimbal', Escape: 'pause', KeyM: 'mapsize', KeyR: 'restart', KeyP: 'replay' };
 const FLIPS: Record<string, Action> = { ArrowUp: 'flip-front', ArrowDown: 'flip-back', ArrowLeft: 'flip-left', ArrowRight: 'flip-right' };
 const PAD: Record<number, Action> = { 0: 'takeoff', 1: 'rth', 2: 'shutter', 3: 'view', 9: 'pause', 11: 'gimbal', 12: 'flip-front', 13: 'flip-back', 14: 'flip-left', 15: 'flip-right' };
 const FLIGHT = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'KeyQ', 'KeyE', 'Space'];
@@ -22,11 +25,11 @@ export class Input {
 
   constructor() {
     addEventListener('keydown', (e) => {
-      if (!this.enabled && e.code !== 'Escape' && e.code !== 'KeyR') return;
+      if (!this.enabled && !['Escape', 'KeyR', 'KeyP'].includes(e.code)) return;
       if (e.target instanceof HTMLInputElement || e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.code === 'Space' && e.target instanceof HTMLButtonElement) e.target.blur();
       if (FLIGHT.includes(e.code)) e.preventDefault();
-      if (e.shiftKey && settings.craft === 'fpv' && FLIPS[e.code]) { if (!e.repeat) this.onAction(FLIPS[e.code]); return; }
+      if (e.shiftKey && fpv() && FLIPS[e.code]) { if (!e.repeat) this.onAction(FLIPS[e.code]); return; }
       this.keys.add(e.code);
       if (!e.repeat && KEYS[e.code]) this.onAction(KEYS[e.code]);
     });
@@ -58,7 +61,7 @@ export class Input {
     const want = [k('KeyD', 'KeyA'), k('KeyW', 'KeyS'), k('ArrowRight', 'ArrowLeft'), k('ArrowUp', 'ArrowDown')];
     want.forEach((w, i) => { const d = w - this.ramp[i], s = dt * (w ? 3.5 : 7); this.ramp[i] += Math.max(-s, Math.min(s, d)); });
     this.gimbal = k('KeyE', 'KeyQ');
-    const soft = settings.craft === 'fpv' && settings.acro ? 0.8 : 1; // keys are all or nothing, so calm them in Acro
+    const soft = fpv() && settings.acro ? 0.8 : 1; // keys are all or nothing, so calm them in Acro
     const axes = [0, 0, 0, 0], g = navigator.getGamepads?.().find((p) => p?.connected && p.axes.length >= 4);
     if (g) {
       [g.axes[0], -g.axes[1], g.axes[2], -g.axes[3]].forEach((v, i) => (axes[i] = Math.abs(v) < 0.09 ? 0 : v));

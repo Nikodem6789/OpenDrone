@@ -5,6 +5,10 @@ import { album } from './album';
 import { motors, startAudio } from './audio';
 import { saveSettings, settings } from './store';
 import { region } from './sim/rules';
+import { craftOf } from './sim/craft';
+import { mapDef } from './sim/maps';
+import { MODE_INFO } from './sim/run';
+import { DAILY_XP, daily, level } from './progress';
 import { drawBackdrop } from './render/backdrop';
 import { h, icon, view } from './ui/dom';
 import { Hud } from './ui/hud';
@@ -12,14 +16,15 @@ import { MiniMap } from './ui/minimap';
 import * as S from './ui/screens';
 
 const app = document.getElementById('app')!;
-const loading = h('div.loading', null, 'Preparing the training area…'); app.append(loading);
+const loading = h('div.loading', null, 'Getting ready…'); app.append(loading);
 
 function start() {
   const canvas = h<'canvas'>('canvas.view'), input = new Input();
   let game: Game;
   try { game = new Game(canvas, input); }
   catch (e) { console.error(e); loading.textContent = 'This browser cannot show 3D graphics. Turn on hardware acceleration (WebGL), or try another browser.'; return; }
-  const map = new MiniMap(game.buildings, game.trees), panels = h('div.panels'); S.setHost(panels);
+  const map = new MiniMap(), panels = h('div.panels'); S.setHost(panels);
+  map.build(game.buildings, game.trees); game.onMap = () => map.build(game.buildings, game.trees);
   let flying = false;
 
   /** Hide the browser bars, and turn sideways where the browser allows it. Phones also do this when a flight starts, unless you left full screen yourself. */
@@ -37,28 +42,42 @@ function start() {
   };
   const resume = () => { game.paused = false; input.release(); input.enabled = flying && !game.over; };
   const pause = () => { game.paused = true; input.enabled = false; input.release(); hud.close(); };
+  let closeEnd = false;
+  const begin = () => { hud.closeReplay(true); game.reset(); map.setRegion(game.rulesOn ? game.region : null); game.running = true; app.dataset.screen = 'flight'; hud.begin(); resize(); resume(); };
+  const replay = () => { if (!flying || game.replay) return; if (!game.over) pause(); else input.enabled = false; S.closePanel(true); hud.replay(); };
+  const replayed = () => { if (!flying) return; if (game.over) { if (closeEnd) S.endPanel(nav, game.over, game, replay); } else if (game.airborne) { pause(); S.pausePanel(nav, resume, replay); } else resume(); };
   const nav: S.Nav = {
-    fly() { flying = true; game.thirdPerson = false; game.reset(); map.setRegion(settings.rules ? game.region : null); game.running = true; app.dataset.screen = 'flight'; hud.begin(); resize(); resume(); startAudio(); fullscreen(true); },
+    fly() {
+      flying = true; fullscreen(true); startAudio(); closeEnd = false;
+      if (!game.needsLoad()) { begin(); return; }
+      // Building another map takes a moment, so say so first.
+      game.running = false; loading.textContent = `Loading ${mapDef(settings.map).name}…`; app.append(loading); requestAnimationFrame(() => setTimeout(() => { begin(); loading.remove(); }, 30));
+    },
     restart() { nav.fly(); },
-    home() { flying = false; game.running = false; input.enabled = false; hud.leave(); motors(0, false, 1); app.dataset.screen = 'home'; label(); },
+    home() { flying = false; game.running = false; input.enabled = false; hud.leave(); motors(0, 165, 1); app.dataset.screen = 'home'; label(); },
     changed() { label(); hud.sync(); },
   };
   const hud = new Hud(game, input, map, {
-    back: () => { if (game.airborne) { pause(); S.pausePanel(nav, resume); } else nav.home(); },
+    back: () => { if (game.airborne) { pause(); S.pausePanel(nav, resume, replay); } else nav.home(); },
     settings: () => { pause(); S.settingsPanel(nav, true, resume); },
     album: () => { pause(); void S.albumPanel(resume); },
-    full: () => fullscreen(),
+    full: () => fullscreen(), replay, replayed,
   });
-  game.onEnd = (e) => { input.enabled = false; hud.close(); S.endPanel(nav, e, game); };
+  game.onEnd = (e) => { input.enabled = false; hud.stopRecording(); hud.close(); closeEnd = true; S.endPanel(nav, e, game, replay); };
   input.onAction = (a) => {
-    if (a === 'restart') { if (flying && game.over && !game.falling) { S.closePanel(true); nav.restart(); } return; }
+    if (a === 'restart') { if (flying && !game.replay && (game.over || (settings.mode !== 'free' && !game.paused))) { S.closePanel(true); nav.restart(); } return; }
+    if (game.replay) { if (a === 'pause' || a === 'replay') hud.closeReplay(); return; }
+    if (a === 'replay') { if (input.enabled || (flying && game.over && closeEnd)) replay(); return; }
     if (a !== 'pause') { hud.action(a); return; }
-    if (S.isOpen()) { if (!game.over) S.closePanel(); } else if (flying && !game.over) { pause(); S.pausePanel(nav, resume); }
+    if (S.isOpen()) { if (!flying || !game.over) S.closePanel(); } else if (flying && !game.over) { pause(); S.pausePanel(nav, resume, replay); }
   };
-  document.addEventListener('visibilitychange', () => { if (document.hidden && flying && !game.over && !S.isOpen()) { pause(); motors(0, false, 1); S.pausePanel(nav, resume); } });
+  document.addEventListener('visibilitychange', () => { if (document.hidden && flying && !game.over && !game.replay && !S.isOpen()) { pause(); motors(0, 165, 1); S.pausePanel(nav, resume, replay); } });
 
-  const regionL = h('span'), craft = h('div.pick', { role: 'group', 'aria-label': 'Drone' });
-  const label = () => { regionL.textContent = !settings.rules ? 'Free flight, no rules' : settings.region ? `${region(settings.region).name} rules` : 'Choose a country'; craft.replaceChildren(...([['atom', 'Atom 2'], ['fpv', 'FPV']] as const).map(([k, n]) => h('button', { 'aria-pressed': String(settings.craft === k), onclick: () => { settings.craft = k; saveSettings(); label(); } }, n))); };
+  const regionL = h('span'), craft = h('div.pick'), challenge = h('button.daily'), meL = h('span');
+  const label = () => { regionL.textContent = !settings.rules ? 'No rules' : settings.region ? `${region(settings.region).name} rules` : 'Choose a country'; craft.textContent = `${craftOf(settings.craft).name}, ${mapDef(settings.map).name}`; meL.textContent = `Level ${level()}`;
+    const d = daily(); challenge.classList.toggle('done', d.done); challenge.replaceChildren(icon(d.done ? 'check' : d.mode === 'stars' ? 'star' : 'flag'), h('span', null, h('small', null, d.done ? 'Today\'s challenge done' : `Today's challenge, +${DAILY_XP} XP`), h('b', null, `${MODE_INFO[d.mode].name} in ${mapDef(d.map).name}`), h('small', null, `Win silver with the ${craftOf(d.craft).name}`)));
+  };
+  challenge.onclick = () => { const d = daily(); Object.assign(settings, { mode: d.mode, map: d.map, craft: d.craft, unbreakable: false }); saveSettings(); label(); startAudio(); nav.fly(); };
   const fullB = h('button.fullb', { onclick: () => fullscreen() });
   const fullLabel = () => { const on = !!document.fullscreenElement; fullB.replaceChildren(icon(on ? 'unfull' : 'full'), on ? 'Exit full screen' : 'Full screen'); hud.full(on); };
   document.addEventListener('fullscreenchange', () => { leftFull = !document.fullscreenElement; fullLabel(); }); fullLabel();
@@ -66,12 +85,13 @@ function start() {
   if (matchMedia('(display-mode: standalone)').matches || (navigator as { standalone?: boolean }).standalone) app.classList.add('installed');
   const home = h('main.home', null,
     h('div.htop', null, h('div.brand', null, icon('drone'), h('h1', null, 'OpenDrone')), h('button', { onclick: () => S.regionPicker(nav) }, icon('globe'), regionL), fullB),
+    challenge,
     h('div.hbot', null,
-      h('nav', null, h('button', { onclick: () => S.academy(nav) }, icon('cap'), 'Academy'), h('button', { onclick: () => void S.albumPanel(() => {}) }, icon('album'), 'Album'), h('button', { onclick: () => S.mePanel() }, icon('person'), 'Me'), h('button', { onclick: () => S.settingsPanel(nav, false, () => {}) }, icon('more'), 'Settings')),
+      h('nav', null, h('button', { onclick: () => S.academy(nav) }, icon('cap'), 'Academy'), h('button', { onclick: () => void S.albumPanel(() => {}) }, icon('album'), 'Album'), h('button', { onclick: () => S.mePanel() }, icon('person'), meL), h('button', { onclick: () => S.settingsPanel(nav, false, () => {}) }, icon('more'), 'Settings')),
       h('div.go', null,
         h('div.link2', { 'aria-hidden': 'true' }, icon('phone'), h('i.dash'), icon('remote'), h('i.dash'), icon('drone'), h('span', null, 'Connected')), craft,
         h('button.flynow', { onclick: () => { startAudio(); S.preflight(nav); } }, 'Fly Now', icon('arrow')))),
-    h('p.unofficial', null, 'Unofficial simulator. Not affiliated with Potensic.'));
+    h('p.unofficial', null, 'Unofficial simulator. Not affiliated with Potensic or DJI.'));
   home.style.setProperty('--bg', `url(${drawBackdrop(game.renderer)})`);
   app.replaceChildren(home, hud.el, panels);
   app.dataset.screen = 'home'; label(); void album.list();
