@@ -1,5 +1,7 @@
 # OpenDrone
 
+
+A project that was made with AI out of boredom
 A drone flight simulator that runs in your browser. You fly a Potensic Atom 2 style camera drone on a screen laid out like the Potensic Eve app, under the drone rules of a country you choose.
 
 Unofficial. Not made or approved by Potensic.
@@ -18,7 +20,7 @@ npm run build:single   # one HTML file in dist-single/ that opens offline
 
 `.github/workflows/pages.yml` tests, builds and publishes the site on every push to `main`. In the repository settings, open Pages and set Source to "GitHub Actions". Free GitHub plans need the repository to be public.
 
-## How it plays
+## How it plays:
 
 - **Pick a country:** United States, United Kingdom, European Union, Canada, Australia or Japan. The height limit, no-fly zones, and distances from people and buildings all change.
 - **Optional training:** off by default. Turn it on before a flight for tasks and tips about obstacles.
