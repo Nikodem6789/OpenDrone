@@ -14,6 +14,13 @@ export function h<K extends keyof HTMLElementTagNameMap = 'div'>(sel: string, pr
   e.append(...(kids.flat().filter((q) => q || q === '') as (Node | string)[]));
   return e as HTMLElementTagNameMap[K];
 }
+/** True while the app is drawn sideways because the phone is upright. */
+export const view = { turned: false };
+/** Pointer position inside an element, measured along the element's own edges. */
+export function local(e: PointerEvent, el: HTMLElement) {
+  const r = el.getBoundingClientRect();
+  return view.turned ? { x: e.clientY - r.top, y: r.right - e.clientX } : { x: e.clientX - r.left, y: e.clientY - r.top };
+}
 const I = (body: string, box = 24) => `<svg viewBox="0 0 ${box} ${box}" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
 export const icons = {
   back: I('<path d="M15 4l-8 8 8 8"/>'),
@@ -40,6 +47,9 @@ export const icons = {
   check: I('<path d="M4 12.5l5 5L20 6.5"/>'),
   shrink: I('<path d="M4 4v13a3 3 0 003 3h13"/>'),
   download: I('<path d="M12 3v12M7 10l5 5 5-5M4 20h16"/>'),
+  full: I('<path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/>'),
+  up: I('<path d="M12 20V5M5 12l7-7 7 7"/>'),
+  spin: I('<path d="M20 12a8 8 0 11-2.6-5.9M20 3v5h-5"/>'),
   trash: I('<path d="M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14"/>'),
 };
 export const icon = (n: keyof typeof icons) => h<'span'>('span.i', { html: icons[n] });
@@ -48,12 +58,13 @@ export const icon = (n: keyof typeof icons) => h<'span'>('span.i', { html: icons
 export function swipe(label: string, done: () => void) {
   const knob = h('div.sw-knob', { html: icons.chevron + icons.chevron });
   const el = h('div.swipe', { tabindex: 0, role: 'button', 'aria-label': label }, knob, h('span', null, label));
+  const along = (e: PointerEvent) => (view.turned ? e.clientY : e.clientX);
   let x0 = 0, on = false, fin = false;
   const go = () => { if (!fin) { fin = true; done(); } };
-  el.addEventListener('pointerdown', (e) => { on = true; x0 = e.clientX; el.setPointerCapture(e.pointerId); e.stopPropagation(); });
+  el.addEventListener('pointerdown', (e) => { on = true; x0 = along(e); el.setPointerCapture(e.pointerId); e.stopPropagation(); });
   el.addEventListener('pointermove', (e) => {
     if (!on) return;
-    const max = el.clientWidth - knob.offsetWidth - 8, x = Math.max(0, Math.min(max, e.clientX - x0));
+    const max = el.clientWidth - knob.offsetWidth - 8, x = Math.max(0, Math.min(max, along(e) - x0));
     knob.style.transform = `translateX(${x}px)`;
     if (x >= max * 0.96) { on = false; go(); }
   });

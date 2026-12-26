@@ -85,6 +85,28 @@ export const MAST = { x: -95, z: -60, h: 58, guy: 26 };
 export const PYLONS = [{ x: -205, z: -115 }, { x: -70, z: -215 }, { x: 65, z: -300 }].map((p) => ({ ...p, h: 26 }));
 export const TURBINES = [{ x: -45, z: -355 }, { x: 70, z: -372 }].map((p) => ({ ...p, h: 48, blade: 19 }));
 
+/** Unfinished concrete building: open floors to fly through. */
+export const FRAME = { x: -60, z: 40, w: 20, d: 13, floors: 3, floor: 5 };
+export interface Block { x: number; y: number; z: number; w: number; h: number; d: number; color: number }
+export function frameBlocks(): Block[] {
+  const f = FRAME, out: Block[] = [], c = 0xb3b0a8;
+  for (let i = 0; i < f.floors; i++) {
+    for (const x of [-1, 0, 1]) for (const z of [-1, 1]) out.push({ x: f.x + x * (f.w / 2 - 0.4), z: f.z + z * (f.d / 2 - 0.4), y: i * f.floor, w: 0.6, d: 0.6, h: f.floor - 0.35, color: c });
+    // Leave a hole in the upper floors, big enough to dive through.
+    const y = (i + 1) * f.floor - 0.35, hole = 6;
+    if (i === f.floors - 1) out.push({ x: f.x, z: f.z, y, w: f.w, d: f.d, h: 0.35, color: c });
+    else for (const s of [-1, 1]) out.push({ x: f.x + (s * (f.w + hole)) / 4, z: f.z, y, w: (f.w - hole) / 2, d: f.d, h: 0.35, color: c });
+  }
+  return out;
+}
+/** Shipping containers: two stacks with one on top, making a tunnel. */
+export const TUNNEL = { x: 52, z: 38 };
+export const CONTAINERS: Block[] = [
+  { x: TUNNEL.x - 4.4, z: TUNNEL.z, y: 0, w: 2.44, h: 2.6, d: 12.2, color: 0x2f6db3 }, { x: TUNNEL.x + 4.4, z: TUNNEL.z, y: 0, w: 2.44, h: 2.6, d: 12.2, color: 0xb8452f },
+  { x: TUNNEL.x - 4.4, z: TUNNEL.z, y: 2.6, w: 2.44, h: 2.6, d: 12.2, color: 0xd08a2a }, { x: TUNNEL.x + 4.4, z: TUNNEL.z, y: 2.6, w: 2.44, h: 2.6, d: 12.2, color: 0x3f8f62 },
+  { x: TUNNEL.x, z: TUNNEL.z - 3, y: 5.2, w: 12.2, h: 2.6, d: 2.44, color: 0x7b8791 }, { x: TUNNEL.x, z: TUNNEL.z + 3, y: 5.2, w: 12.2, h: 2.6, d: 2.44, color: 0xc7c2b4 },
+];
+
 export const ROADS: [number, number, number, number, number][] = [ // x1 z1 x2 z2 width
   [-240, 95, 245, 95, 4], [245, 95, 245, -140, 7], [310, 95, 310, -140, 7],
   [205, -65, 375, -65, 7], [205, 15, 375, 15, 7], [150, 95, 60, 262, 6], [-170, 95, -170, 260, 6],
@@ -118,6 +140,7 @@ export function makeTrees(): Tree[] {
     if (Math.hypot(x, z) < 34 || lakeD(x, z) < 1.12 || roadD(x, z) < 4) return;
     if (Math.abs(x) < 52 && z < 0 && z > -185) return; // keep the course clear
     if (ZONES.some((q) => q.id !== 'park' && inZone(q, x, z, 8))) return;
+    if (Math.hypot(x - FRAME.x, z - FRAME.z) < 24 || Math.hypot(x - TUNNEL.x, z - TUNNEL.z) < 20) return;
     for (const p of [CRANE, MAST, ...PYLONS, ...TURBINES]) if (Math.hypot(x - p.x, z - p.z) < 34) return;
     const h = 7 + r() * 8;
     out.push({ x, z, y: terrain(x, z), h, r: h * (0.2 + r() * 0.08), pine: z < -240 || r() > 0.6, tint: r() });

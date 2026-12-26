@@ -22,12 +22,13 @@ export class MiniMap {
     g.lineCap = 'round'; for (const q of L.ROADS) { g.strokeStyle = '#fff'; g.lineWidth = q[4] + 1; g.beginPath(); g.moveTo(q[0], q[1]); g.lineTo(q[2], q[3]); g.stroke(); }
     const a = L.zone('airfield'); g.strokeStyle = '#7b8088'; g.lineWidth = 18; g.lineCap = 'butt'; g.beginPath(); g.moveTo(a.x - 95, a.z); g.lineTo(a.x + 95, a.z); g.stroke();
     g.fillStyle = '#c9b9a4'; g.strokeStyle = '#96836c'; g.lineWidth = 1; for (const b of buildings) { g.fillRect(b.x - b.w / 2, b.z - b.d / 2, b.w, b.d); g.strokeRect(b.x - b.w / 2, b.z - b.d / 2, b.w, b.d); }
+    for (const b of [...L.frameBlocks().filter((q) => q.w > 2), ...L.CONTAINERS]) { g.fillStyle = b.color === 0xb3b0a8 ? '#8f8d88' : `#${b.color.toString(16).padStart(6, '0')}`; g.fillRect(b.x - b.w / 2, b.z - b.d / 2, b.w, b.d); }
     g.strokeStyle = '#555'; g.lineWidth = 1; g.beginPath(); L.PYLONS.forEach((p, i) => (i ? g.lineTo(p.x, p.z) : g.moveTo(p.x, p.z))); g.stroke();
     g.fillStyle = '#d9480f'; for (const p of [...L.PYLONS, L.CRANE, L.MAST, ...L.TURBINES]) { g.beginPath(); g.moveTo(p.x, p.z - 6); g.lineTo(p.x + 5, p.z + 4); g.lineTo(p.x - 5, p.z + 4); g.fill(); }
     g.strokeStyle = '#f26a1b'; g.lineWidth = 1.6; for (const q of L.GATES) { g.beginPath(); g.moveTo(q.x - 3, q.z); g.lineTo(q.x + 3, q.z); g.stroke(); }
   }
-  setRegion(r: Region) {
-    const g = this.withZones.getContext('2d')!; g.setTransform(1, 0, 0, 1, 0, 0); g.drawImage(this.base, 0, 0); g.setTransform(S, 0, 0, S, this.base.width / 2, this.base.height / 2);
+  setRegion(r: Region | null) {
+    const g = this.withZones.getContext('2d')!; g.setTransform(1, 0, 0, 1, 0, 0); g.drawImage(this.base, 0, 0); g.setTransform(S, 0, 0, S, this.base.width / 2, this.base.height / 2); if (!r) return;
     for (const q of L.ZONES) {
       const rule = r.zones[q.id]; if (!rule) continue;
       const c = rule.ceiling ? '255,165,20' : '235,50,40'; g.fillStyle = `rgba(${c},.28)`; g.strokeStyle = `rgba(${c},.95)`; g.lineWidth = 3; g.beginPath();

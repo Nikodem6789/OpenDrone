@@ -1,4 +1,4 @@
-import { GATES, POLES, CRANE, MAST, PYLONS, TURBINES, terrain, zone, type Building, type Tree } from './layout';
+import { CONTAINERS, FRAME, TUNNEL, frameBlocks, GATES, POLES, CRANE, MAST, PYLONS, TURBINES, terrain, zone, type Building, type Tree } from './layout';
 
 type V3 = [number, number, number];
 export type Collider = { label: string; property?: boolean } & (
@@ -81,6 +81,8 @@ export class ColliderWorld {
     for (const p of PYLONS) { const y = terrain(p.x, p.z); this.add({ t: 'rod', a: [p.x, y, p.z], b: [p.x, y + p.h, p.z], r: 1.1, label: 'a power pylon' }); }
     for (const w of powerLines()) for (let i = 0; i < w.length - 1; i++) this.add({ t: 'rod', a: w[i], b: w[i + 1], r: 0.05, label: 'a power line' });
     for (const t of TURBINES) { const y = terrain(t.x, t.z); this.add({ t: 'rod', a: [t.x, y, t.z], b: [t.x, y + t.h, t.z], r: 1.3, label: 'a wind turbine' }); }
+    const site = (list: ReturnType<typeof frameBlocks>, base: number, label: string) => { for (const b of list) this.add({ t: 'box', x: b.x, z: b.z, hw: b.w / 2, hd: b.d / 2, y0: base + b.y - (b.y ? 0 : 1), y1: base + b.y + b.h, label }); };
+    site(frameBlocks(), terrain(FRAME.x, FRAME.z), 'the concrete building'); site(CONTAINERS, terrain(TUNNEL.x, TUNNEL.z), 'a shipping container');
     const pw = zone('restricted');
     for (const s of [-1, 1]) this.add({ t: 'rod', a: [pw.x + s * 27, 0, pw.z + 6], b: [pw.x + s * 27, 30, pw.z + 6], r: 6.5, label: 'a cooling tower', property: true });
     const e = zone('event');

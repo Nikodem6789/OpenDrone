@@ -1,51 +1,121 @@
 import * as T from 'three';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 
-const mat = (color: number, rough = 0.5, metal = 0.1) => new T.MeshStandardMaterial({ color, roughness: rough, metalness: metal });
-const mesh = (g: T.BufferGeometry, m: T.Material, parent: T.Object3D) => { const o = new T.Mesh(g, m); o.castShadow = true; parent.add(o); return o; };
+const mat = (color: number, rough = 0.5, metal = 0, extra: T.MeshPhysicalMaterialParameters = {}) => new T.MeshPhysicalMaterial({ color, roughness: rough, metalness: metal, ...extra });
+const put = (parent: T.Object3D, g: T.BufferGeometry, m: T.Material) => { const o = new T.Mesh(g, m); o.castShadow = o.receiveShadow = true; parent.add(o); return o; };
+const rbox = (w: number, h: number, d: number, r: number, x = 0, y = 0, z = 0) => new RoundedBoxGeometry(w, h, d, 3, r).translate(x, y, z);
+const cyl = (r1: number, r2: number, h: number, x = 0, y = 0, z = 0, n = 24) => new T.CylinderGeometry(r1, r2, h, n).translate(x, y, z);
+type P3 = [number, number, number];
 
 export interface DroneModel { root: T.Group; spin(speed: number, dt: number): void; gimbal?: T.Object3D; lights: T.MeshStandardMaterial[] }
 
-function props(parent: T.Object3D, at: [number, number, number][], r: number, color: number) {
-  const m = mat(color, 0.6), blur = new T.MeshBasicMaterial({ color: 0x9aa0a6, transparent: true, opacity: 0, side: T.DoubleSide, depthWrite: false });
-  const hubs = at.map(([x, y, z]) => {
-    const h = new T.Group(); h.position.set(x, y, z); parent.add(h);
-    for (const s of [0, Math.PI]) { const b = mesh(new T.BoxGeometry(r, 0.0025, r * 0.17).translate(r / 2, 0, 0), m, h); b.rotation.set(0.12, s, 0); }
-    const d = new T.Mesh(new T.CircleGeometry(r, 28).rotateX(-Math.PI / 2), blur); h.add(d); return h;
-  });
-  return (speed: number, dt: number) => { hubs.forEach((h, i) => (h.rotation.y += (i % 2 ? 1 : -1) * speed * 55 * dt)); blur.opacity = speed * 0.22; };
+function texture(w: number, h: number, draw: (g: CanvasRenderingContext2D) => void) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d')!);
+  const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; t.anisotropy = 4; return t;
 }
 
-/** Folding camera drone in light grey: slim body, four arms and a front gimbal. Nose points to -z. */
+/** Twisted, tapered propeller blade lying along +x. */
+function blade(len: number, chord: number, sweep: number) {
+  const n = 14, pos: number[] = [], idx: number[] = [];
+  for (let i = 0; i <= n; i++) {
+    const t = i / n, c = chord * (0.42 + 1.9 * t * (1 - t) ** 0.55 + 0.12 * (1 - t)) * (t > 0.96 ? 0.55 : 1), a = 0.42 - 0.3 * t, off = sweep * t * t;
+    for (const s of [-0.42, 0, 0.58]) pos.push(len * (0.06 + 0.94 * t), -Math.sin(a) * c * s + (s ? 0 : c * 0.07), Math.cos(a) * c * s + off);
+    if (i) for (let k = 0; k < 2; k++) { const q = i * 3 + k; idx.push(q - 3, q - 2, q, q, q - 2, q + 1); }
+  }
+  const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals(); return g;
+}
+function props(parent: T.Object3D, at: P3[], r: number, count: number, m: T.Material, chord: number, tint: string) {
+  const disc = texture(128, 128, (g) => {
+    const q = g.createRadialGradient(64, 64, 4, 64, 64, 63); q.addColorStop(0, `rgba(${tint},.1)`); q.addColorStop(0.75, `rgba(${tint},.5)`); q.addColorStop(0.95, `rgba(${tint},.75)`); q.addColorStop(1, `rgba(${tint},0)`);
+    g.fillStyle = q; g.fillRect(0, 0, 128, 128);
+    g.globalCompositeOperation = 'destination-out'; for (let i = 0; i < count * 2; i++) { g.fillStyle = 'rgba(0,0,0,.35)'; g.beginPath(); g.moveTo(64, 64); g.arc(64, 64, 64, (i / count) * Math.PI, (i / count) * Math.PI + 0.7); g.fill(); }
+  });
+  const blur = new T.MeshBasicMaterial({ map: disc, transparent: true, opacity: 0, side: T.DoubleSide, depthWrite: false }), shapes = [blade(r, chord, -chord * 0.35), blade(r, chord, -chord * 0.35).scale(1, 1, -1)];
+  const blades: T.Mesh[] = [];
+  const hubs = at.map(([x, y, z], i) => {
+    const hub = new T.Group(); hub.position.set(x, y, z); hub.rotation.y = i * 1.3; parent.add(hub);
+    for (let k = 0; k < count; k++) { const b = put(hub, shapes[i % 2], m); b.rotation.y = (k / count) * Math.PI * 2; blades.push(b); }
+    hub.add(new T.Mesh(new T.CircleGeometry(r, 40).rotateX(-Math.PI / 2), blur)); return hub;
+  });
+  return (speed: number, dt: number) => {
+    hubs.forEach((h, i) => (h.rotation.y += (i % 2 ? 1 : -1) * speed * 47 * dt)); blur.opacity = Math.min(0.55, speed * 0.5);
+    for (const b of blades) b.visible = speed < 0.75 || Math.floor(performance.now() / 16) % 3 === 0;
+  };
+}
+const outline = (pts: [number, number][], k = 1) => { const s = new T.Shape(); const all = [...pts, ...[...pts].reverse().map(([x, z]) => [-x, z] as [number, number])]; all.forEach(([x, z], i) => (i ? s.lineTo(x * k, -z * k) : s.moveTo(x * k, -z * k))); s.closePath(); return s; };
+/** Same as outline, but with flowing sides instead of straight edges. */
+const smooth = (pts: [number, number][], k = 1) => outline(new T.SplineCurve(pts.map(([x, z]) => new T.Vector2(x, z))).getPoints(26).map((p) => [p.x, p.y] as [number, number]), k);
+const slab = (s: T.Shape, h: number, bevel: number, y: number) => new T.ExtrudeGeometry(s, { depth: h, bevelEnabled: bevel > 0, bevelSize: bevel, bevelThickness: bevel, bevelSegments: 5, curveSegments: 10 }).rotateX(-Math.PI / 2).translate(0, y, 0);
+
+/** Atom 2 style folding camera drone, following the drawings in its manual. The nose points to -z. */
 export function atomModel(): DroneModel {
-  const root = new T.Group(), body = mat(0xc9ccd0, 0.55), dark = mat(0x2b2d31, 0.45), lights: T.MeshStandardMaterial[] = [];
-  const s = new T.Shape(); s.moveTo(-0.036, -0.075); s.quadraticCurveTo(-0.045, 0, -0.034, 0.075); s.quadraticCurveTo(0, 0.09, 0.034, 0.075); s.quadraticCurveTo(0.045, 0, 0.036, -0.075); s.quadraticCurveTo(0, -0.088, -0.036, -0.075);
-  mesh(new T.ExtrudeGeometry(s, { depth: 0.034, bevelEnabled: true, bevelSize: 0.007, bevelThickness: 0.008, bevelSegments: 4 }).rotateX(Math.PI / 2).translate(0, 0.022, 0), body, root);
-  mesh(new T.BoxGeometry(0.05, 0.006, 0.09).translate(0, 0.031, 0.012), dark, root);
-  const at: [number, number, number][] = [[-0.115, 0.036, -0.085], [0.115, 0.036, -0.085], [0.12, 0.026, 0.095], [-0.12, 0.026, 0.095]];
+  const root = new T.Group(), shell = mat(0xd4d7da, 0.42, 0, { clearcoat: 0.25, clearcoatRoughness: 0.5 }), under = mat(0x8f959b, 0.55), dark = mat(0x23262a, 0.5), metal = mat(0x4a4e54, 0.32, 0.85), rubber = mat(0x17181a, 0.8);
+  const lights: T.MeshStandardMaterial[] = [];
+  const hull: [number, number][] = [[0.026, -0.088], [0.041, -0.068], [0.045, -0.03], [0.041, 0.03], [0.036, 0.072], [0.029, 0.09]];
+  put(root, slab(smooth(hull, 0.94), 0.02, 0.005, -0.016), under);           // lower body
+  put(root, slab(smooth(hull), 0.012, 0.007, 0.01), shell);                    // canopy
+  put(root, slab(smooth(hull, 0.985), 0.0016, 0, 0.0065), rubber);             // seam
+  const lid: [number, number][] = [[0.019, -0.068], [0.028, -0.052], [0.029, 0.03], [0.025, 0.078], [0.019, 0.086]];
+  put(root, slab(smooth(lid, 1.03), 0.001, 0, 0.0285), dark); put(root, slab(smooth(lid), 0.0035, 0.0032, 0.0275), shell); // battery lid
+  put(root, rbox(0.012, 0.0012, 0.0045, 0.0005, 0, 0.0343, 0.058), dark);
+  for (const s of [-1, 1]) for (let i = 0; i < 5; i++) put(root, new T.BoxGeometry(0.003, 0.009, 0.0022).rotateX(0.35).translate(s * 0.0425, 0.004, 0.034 + i * 0.0062), rubber); // cooling slots
+  put(root, rbox(0.05, 0.014, 0.022, 0.004, 0, 0.0005, 0.089), under); put(root, rbox(0.03, 0.006, 0.004, 0.001, 0, 0.002, 0.1005), dark);
+  for (const s of [-1, 1]) put(root, cyl(0.0052, 0.0052, 0.003, s * 0.009, -0.0215, 0.012), mat(0x050608, 0.08, 0.4));           // downward sensors
+  put(root, rbox(0.036, 0.003, 0.016, 0.0012, 0, -0.0205, 0.012), dark);
+  for (let i = 0; i < 6; i++) put(root, new T.BoxGeometry(0.03, 0.0015, 0.0022).rotateY(0.6).translate(0, -0.0212, -0.012 - i * 0.0055), rubber);
+
+  const at: P3[] = [[-0.128, 0.034, -0.092], [0.128, 0.034, -0.092], [0.122, 0.024, 0.104], [-0.122, 0.024, 0.104]];
   at.forEach(([x, y, z], i) => {
-    const a = new T.Vector3(Math.sign(x) * 0.032, 0.004, z * 0.72), b = new T.Vector3(x, y - 0.02, z), d = b.clone().sub(a);
-    const arm = mesh(new T.CapsuleGeometry(0.0085, d.length(), 4, 8), body, root); arm.position.copy(a).addScaledVector(d, 0.5); arm.quaternion.setFromUnitVectors(new T.Vector3(0, 1, 0), d.normalize());
-    mesh(new T.CylinderGeometry(0.0135, 0.0135, 0.026, 14).translate(x, y - 0.013, z), dark, root);
-    if (i < 2) mesh(new T.CapsuleGeometry(0.006, 0.04, 3, 8).translate(x, y - 0.048, z), body, root);
-    const l = new T.MeshStandardMaterial({ color: 0x111111, emissive: i < 2 ? 0xff2a1a : 0x2aff5a, emissiveIntensity: 2 }); lights.push(l);
-    mesh(new T.SphereGeometry(0.006, 8, 6).translate(x, y - 0.03, z + (i < 2 ? -0.012 : 0.012)), l, root);
+    const s = Math.sign(x), front = i < 2, a = new T.Vector3(s * 0.037, front ? 0.006 : -0.002, front ? -0.052 : 0.05), b = new T.Vector3(x, y - 0.022, z), d = b.clone().sub(a);
+    put(root, cyl(0.0125, 0.0135, 0.019, a.x, a.y, a.z), shell);                // folding joint
+    const arm = new T.Group(); arm.position.copy(a).addScaledVector(d, 0.5); arm.quaternion.setFromUnitVectors(new T.Vector3(1, 0, 0), d.clone().normalize()); root.add(arm);
+    put(arm, rbox(d.length(), 0.0115, 0.0185, 0.004), shell); put(arm, rbox(d.length() * 0.72, 0.0012, 0.0115, 0.0005, 0, 0.0059, 0), under);
+    put(root, cyl(0.0165, 0.0145, 0.018, x, y - 0.0185, z), shell); put(root, cyl(0.0148, 0.0156, 0.0085, x, y - 0.0052, z), metal); put(root, cyl(0.008, 0.0145, 0.0022, x, y + 0.0001, z), metal); put(root, cyl(0.0055, 0.0065, 0.0065, x, y + 0.0032, z), dark);
+    for (const k of [0, 1]) put(root, cyl(0.0016, 0.0016, 0.001, x + Math.cos(k * Math.PI) * 0.0034, y + 0.0068, z, 8), metal);
+    if (front) { // long front legs hold the antennas
+      const leg = put(root, new T.CylinderGeometry(0.0085, 0.005, 0.062, 4).rotateY(Math.PI / 4).scale(0.65, 1, 1.15), shell); leg.position.set(x + s * 0.007, y - 0.052, z); leg.rotation.z = s * 0.12;
+      put(root, rbox(0.007, 0.004, 0.012, 0.0015, x + s * 0.0107, y - 0.083, z), rubber);
+    } else put(root, new T.ConeGeometry(0.008, 0.024, 16).rotateX(Math.PI).translate(x, y - 0.038, z), under);
+    const l = new T.MeshStandardMaterial({ color: 0x111111, emissive: front ? 0xff2a1a : 0x2aff5a, emissiveIntensity: 2 }); lights.push(l);
+    put(root, rbox(0.009, 0.0035, 0.003, 0.001, x, y - 0.024, z + (front ? -0.0155 : 0.0155)), l);
   });
-  const gimbal = new T.Group(); gimbal.position.set(0, -0.008, -0.092); root.add(gimbal);
-  mesh(new T.BoxGeometry(0.034, 0.028, 0.026), dark, gimbal);
-  mesh(new T.CylinderGeometry(0.0105, 0.0105, 0.012, 18).rotateX(Math.PI / 2).translate(0, 0, -0.018), mat(0x0a0a0c, 0.1, 0.6), gimbal);
-  root.scale.setScalar(1.15);
-  return { root, gimbal, lights, spin: props(root, at, 0.075, 0x3a3d42) };
+  // Three-axis gimbal: yaw post, roll arm, then the camera itself.
+  const post = new T.Group(); post.position.set(0, -0.007, -0.092); root.add(post);
+  put(post, cyl(0.0075, 0.0085, 0.009, 0, 0.007, 0.006), dark); put(post, rbox(0.0065, 0.021, 0.013, 0.002, 0.0245, -0.0035, 0), dark); put(post, rbox(0.03, 0.005, 0.01, 0.002, 0.012, 0.005, 0.006), dark); put(post, new T.CylinderGeometry(0.0072, 0.0072, 0.006, 20).rotateZ(Math.PI / 2).translate(0.0205, -0.004, 0), metal);
+  const gimbal = new T.Group(); gimbal.position.set(0, -0.004, 0); post.add(gimbal);
+  put(gimbal, rbox(0.034, 0.024, 0.025, 0.0055), mat(0x34383d, 0.45)); put(gimbal, new T.CylinderGeometry(0.0106, 0.0114, 0.006, 32).rotateX(-Math.PI / 2).translate(0, 0, -0.0145), dark);
+  put(gimbal, new T.TorusGeometry(0.0098, 0.0009, 8, 36).translate(0, 0, -0.0177), metal); put(gimbal, new T.SphereGeometry(0.0125, 24, 12, 0, Math.PI * 2, 0, 0.78).rotateX(-Math.PI / 2).translate(0, 0, -0.0085), mat(0x0a0d18, 0.03, 0.1, { clearcoat: 1, clearcoatRoughness: 0, iridescence: 0.8 }));
+  return { root, gimbal, lights, spin: props(root, at.map(([x, y, z]) => [x, y + 0.0045, z] as P3), 0.077, 2, mat(0x3b3f45, 0.45, 0, { side: T.DoubleSide }), 0.0155, '55,60,66') };
 }
 
-/** Generic five-inch style carbon FPV quad. */
+/** Five-inch freestyle FPV quad: carbon frame, bare motors, strapped battery and action camera. */
 export function fpvModel(): DroneModel {
-  const root = new T.Group(), carbon = mat(0x1b1c1f, 0.4, 0.3), red = mat(0xe5352b, 0.5), lights = [new T.MeshStandardMaterial({ color: 0x200000, emissive: 0xff3020, emissiveIntensity: 3 })];
-  for (const a of [0.78, -0.78]) mesh(new T.BoxGeometry(0.024, 0.005, 0.24).rotateY(a), carbon, root);
-  for (const y of [0.006, 0.036]) mesh(new T.BoxGeometry(0.042, 0.003, 0.13).translate(0, y, 0), carbon, root);
-  mesh(new T.BoxGeometry(0.034, 0.03, 0.074).translate(0, 0.055, 0.006), red, root);
-  const cam = mesh(new T.CylinderGeometry(0.009, 0.009, 0.02, 14).rotateX(Math.PI / 2 + 0.4).translate(0, 0.024, -0.066), mat(0x08080a, 0.1, 0.6), root); void cam;
-  mesh(new T.CylinderGeometry(0.0015, 0.0015, 0.08, 6).rotateX(0.7).translate(0, 0.06, 0.09), carbon, root); mesh(new T.BoxGeometry(0.03, 0.006, 0.003).translate(0, 0.022, 0.067), lights[0], root);
-  const at: [number, number, number][] = [[-0.084, 0.024, -0.084], [0.084, 0.024, -0.084], [0.084, 0.024, 0.084], [-0.084, 0.024, 0.084]];
-  for (const [x, , z] of at) mesh(new T.CylinderGeometry(0.013, 0.013, 0.018, 14).translate(x, 0.012, z), red, root);
-  return { root, lights, spin: props(root, at, 0.064, 0xff7a2a) };
+  const root = new T.Group();
+  const weave = texture(64, 64, (g) => { for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) { const q = (x + y) % 4 < 2; g.fillStyle = q ? '#3a3c41' : '#17181b'; g.fillRect(x * 8, y * 8, 8, 8); g.fillStyle = q ? '#4a4d52' : '#222327'; g.fillRect(x * 8 + (q ? 2 : 0), y * 8 + (q ? 0 : 2), q ? 2 : 8, q ? 8 : 2); } });
+  weave.wrapS = weave.wrapT = T.RepeatWrapping; weave.repeat.set(26, 26);
+  const carbon = mat(0xffffff, 0.35, 0.2, { map: weave, clearcoat: 0.7, clearcoatRoughness: 0.25 }), red = mat(0xd8261c, 0.35, 0.75), black = mat(0x141518, 0.6), metal = mat(0x9298a0, 0.25, 0.95), tpu = mat(0xff6a13, 0.65), board = mat(0x0d4a34, 0.5), gold = mat(0xd9a441, 0.3, 0.9);
+  const lights = [new T.MeshStandardMaterial({ color: 0x200000, emissive: 0xff3020, emissiveIntensity: 3 })];
+  const at: P3[] = [[-0.081, 0.031, -0.079], [0.081, 0.031, -0.079], [0.081, 0.031, 0.079], [-0.081, 0.031, 0.079]];
+  for (const [x, , z] of at) {
+    const len = Math.hypot(x, z), a = Math.atan2(-z, x), s = new T.Shape();
+    s.moveTo(0.012, -0.012); s.lineTo(len - 0.022, -0.0068); s.quadraticCurveTo(len - 0.013, -0.0135, len, -0.0135); s.absarc(len, 0, 0.0135, -Math.PI / 2, Math.PI / 2, false); s.quadraticCurveTo(len - 0.013, 0.0135, len - 0.022, 0.0068); s.lineTo(0.012, 0.012); s.closePath();
+    put(root, slab(s, 0.0045, 0.0005, 0).rotateY(a), carbon);
+    put(root, cyl(0.0125, 0.0125, 0.004, x, 0.007, z), black); put(root, cyl(0.0138, 0.0138, 0.0115, x, 0.0155, z, 32), red); put(root, cyl(0.0141, 0.0141, 0.0022, x, 0.0108, z, 32), metal); put(root, cyl(0.0085, 0.0136, 0.0028, x, 0.0226, z, 32), red); put(root, cyl(0.0025, 0.0025, 0.012, x, 0.029, z, 12), metal); put(root, cyl(0.0048, 0.0048, 0.0045, x, 0.0355, z, 6), red);
+    for (let k = 0; k < 3; k++) { const w = put(root, new T.CapsuleGeometry(0.0009, len * 0.55, 3, 6).rotateZ(Math.PI / 2).translate(len * 0.55, 0.0058, (k - 1) * 0.0024).rotateY(a), black); w.castShadow = false; }
+    put(root, new T.CapsuleGeometry(0.0055, 0.006, 4, 10).translate(x, -0.004, z), tpu);
+  }
+  const plate: [number, number][] = [[0.012, -0.076], [0.0185, -0.066], [0.0185, -0.034], [0.024, -0.02], [0.024, 0.02], [0.0185, 0.034], [0.0185, 0.066], [0.013, 0.074]];
+  put(root, slab(outline(plate), 0.0022, 0.0003, 0.005), carbon); put(root, slab(outline(plate, 0.97), 0.0022, 0.0003, 0.0315), carbon);
+  for (const s of [-1, 1]) for (const z of [-0.062, -0.028, 0.028, 0.062]) { put(root, cyl(0.0026, 0.0026, 0.024, s * 0.0145, 0.0193, z, 12), red); put(root, cyl(0.0024, 0.0024, 0.0014, s * 0.0145, 0.0348, z, 6), metal); }
+  for (const [y, w] of [[0.011, 0.033], [0.0185, 0.03]]) { put(root, new T.BoxGeometry(w, 0.0014, w).translate(0, y, 0), board); for (const [a, b] of [[-0.006, 0.004], [0.007, -0.005], [0.002, 0.009]]) put(root, new T.BoxGeometry(0.007, 0.0018, 0.006).translate(a, y + 0.0016, b), black); for (const a of [-1, 1]) for (const b of [-1, 1]) put(root, cyl(0.0015, 0.0015, 0.004, a * w * 0.42, y, b * w * 0.42, 8), gold); }
+  for (const s of [-1, 1]) put(root, rbox(0.002, 0.021, 0.024, 0.0008, s * 0.0135, 0.0195, -0.066), carbon);
+  const cam = new T.Group(); cam.position.set(0, 0.0205, -0.068); cam.rotation.x = 0.4; root.add(cam);
+  put(cam, rbox(0.019, 0.019, 0.016, 0.0025), black); put(cam, new T.CylinderGeometry(0.0072, 0.0085, 0.011, 24).rotateX(-Math.PI / 2).translate(0, 0, -0.012), black); put(cam, new T.SphereGeometry(0.0078, 20, 10, 0, Math.PI * 2, 0, 1).rotateX(-Math.PI / 2).translate(0, 0, -0.0135), mat(0x1a0a2a, 0.02, 0.1, { clearcoat: 1, iridescence: 1 }));
+  const label = texture(256, 96, (g) => { g.fillStyle = '#111317'; g.fillRect(0, 0, 256, 96); g.fillStyle = '#ffd400'; g.fillRect(0, 0, 256, 13); g.fillRect(0, 83, 256, 13); g.fillStyle = '#fff'; g.font = 'italic 900 40px sans-serif'; g.fillText('6S', 24, 62); g.fillStyle = '#ffd400'; g.font = 'bold 19px sans-serif'; g.fillText('1300', 176, 46); g.fillText('22.2V', 176, 70); });
+  put(root, rbox(0.036, 0.031, 0.074, 0.003, 0, 0.0505, 0.014), mat(0xffffff, 0.45, 0, { map: label })); put(root, rbox(0.0385, 0.0335, 0.013, 0.003, 0, 0.0505, 0.012), black); put(root, rbox(0.012, 0.003, 0.0135, 0.001, 0, 0.0677, 0.012), red);
+  put(root, rbox(0.0085, 0.013, 0.016, 0.002, 0.011, 0.034, 0.066), mat(0xf0c419, 0.5)); for (const s of [-1, 1]) put(root, new T.TorusGeometry(0.012, 0.0014, 8, 16, Math.PI).rotateY(Math.PI / 2).translate(0.009 + s * 0.002, 0.045, 0.056), s > 0 ? mat(0xc01818, 0.5) : black);
+  const gp = new T.Group(); gp.position.set(0, 0.051, -0.047); gp.rotation.x = 0.36; root.add(gp); put(gp, rbox(0.036, 0.012, 0.022, 0.003, 0, -0.017, 0.002), tpu); put(gp, rbox(0.04, 0.03, 0.02, 0.004), black); put(gp, rbox(0.017, 0.017, 0.006, 0.0025, 0.009, 0.004, -0.0112), mat(0x24272c, 0.4)); put(gp, new T.CylinderGeometry(0.006, 0.006, 0.002, 24).rotateX(Math.PI / 2).translate(0.009, 0.004, -0.0143), mat(0x090d1c, 0.03, 0.1, { clearcoat: 1 })); put(gp, rbox(0.012, 0.009, 0.001, 0.0004, -0.01, -0.004, -0.0104), mat(0x4a5a66, 0.2));
+  for (const s of [-1, 1]) { const t = new T.Group(); t.position.set(s * 0.009, 0.034, 0.072); t.rotation.set(0.85, 0, -s * 0.5); root.add(t); put(t, cyl(0.0022, 0.0022, 0.03, 0, 0.012, 0, 10), tpu); put(t, cyl(0.0012, 0.0012, 0.05, 0, 0.045, 0, 8), black); put(t, cyl(0.0068, 0.0068, 0.0085, 0, 0.073, 0, 20), black); }
+  put(root, rbox(0.03, 0.006, 0.003, 0.001, 0, 0.0195, 0.075), lights[0]);
+  return { root, lights, spin: props(root, at.map(([x, , z]) => [x, 0.0305, z] as P3), 0.0645, 3, mat(0x26b7ff, 0.25, 0, { transparent: true, opacity: 0.82, side: T.DoubleSide }), 0.0135, '60,170,235') };
 }

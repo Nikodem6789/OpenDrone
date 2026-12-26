@@ -2,10 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { Vector3 } from 'three';
 import { Atom, MODES, type AtomEnv, type Sticks } from '../src/sim/atom';
 import { Fpv } from '../src/sim/fpv';
+import { TrickTracker } from '../src/sim/tricks';
 import { evaluate, region, REGIONS, type FlightContext } from '../src/sim/rules';
 import { Referee, GRACE, MAX_STRIKES } from '../src/sim/referee';
 import { ColliderWorld } from '../src/sim/colliders';
-import { GATES, ZONES, isWater, makeBuildings, makePeople, makeTrees, terrain, zone, PILOT } from '../src/sim/layout';
+import { FRAME, TUNNEL, GATES, ZONES, isWater, makeBuildings, makePeople, makeTrees, terrain, zone, PILOT } from '../src/sim/layout';
 
 const none: Sticks = { throttle: 0, yaw: 0, pitch: 0, roll: 0 };
 const env = (o: Partial<AtomEnv> = {}): AtomEnv => ({ ground: 0, wind: new Vector3(), gust: new Vector3(), maxHeight: 120, maxDistance: 500, rthHeight: 30, drain: 1, sensitivity: 1, ...o });
@@ -60,11 +61,36 @@ describe('FPV drone', () => {
     go({ pitch: 1 }, 5); expect(-f.vel.z).toBeGreaterThan(12); expect(Math.abs(f.pos.y - 20)).toBeLessThan(3);
     go({}, 1); expect(-f.vel.z).toBeGreaterThan(6);
   });
-  it('can flip in Acro', () => {
-    const f = new Fpv(); f.acro = true; f.pos.y = 50; f.flying = true; let max = 0;
-    for (let t = 0; t < 1; t += 1 / 120) { f.step({ ...none, roll: 1 }, 1 / 120, new Vector3(), 1); max = Math.max(max, f.tilt); }
-    expect(max).toBeGreaterThan(3);
+  const fly = (f: Fpv, steps: [Partial<Sticks>, number][], act?: (f: Fpv) => void) => {
+    const t = new TrickTracker(), seen: string[] = []; act?.(f);
+    for (const [s, sec] of steps) for (let i = 0; i < sec * 240; i++) {
+      f.step({ ...none, ...s }, 1 / 240, new Vector3(), 1);
+      seen.push(...t.update(f.rates, f.upright, f.pos.y, false, 1 / 240).map((q) => q.name));
+    }
+    return { seen, t };
+  };
+  const up = (acro = false) => { const f = new Fpv(); f.acro = acro; f.pos.y = 60; f.flying = true; f.thrust = 9.81; return f; };
+  it.each([['front', 'Front flip'], ['back', 'Back flip'], ['left', 'Left roll'], ['right', 'Right roll']] as const)('does a one-button %s flip and recovers level', (k, name) => {
+    const f = up(), { seen } = fly(f, [[{}, 1.6]], (q) => q.flip(k));
+    expect(seen).toEqual([name]); expect(f.tilt).toBeLessThan(0.1); expect(Math.abs(f.pos.y - 60)).toBeLessThan(2.5);
   });
+  it('chains a double flip', () => {
+    const f = up(); f.flip('back'); let again = false; const seen: string[] = [], t = new TrickTracker();
+    for (let i = 0; i < 600; i++) { f.step(none, 1 / 240, new Vector3(), 1); if (!again) again = i > 60 && f.flip('back'); seen.push(...t.update(f.rates, f.upright, f.pos.y, true, 1 / 240).map((q) => q.name)); }
+    expect(seen).toEqual(['Back flip', 'Back flip']); expect(t.score).toBe(50 + 100);
+  });
+  it('rolls all the way round in Acro on stick input, and does not level itself', () => {
+    expect(fly(up(true), [[{ roll: 1 }, 0.8]]).seen).toContain('Right roll');
+    const f = up(true); fly(f, [[{ roll: 1 }, 0.12], [{}, 1]]); expect(f.tilt).toBeGreaterThan(0.5);
+  });
+  it('knows a power loop from a tight back flip', () => {
+    expect(fly(up(true), [[{ pitch: -1 }, 0.75]]).seen).toEqual(['Back flip']);
+    const f = up(true); f.vel.z = -18; expect(fly(f, [[{ pitch: -0.62, throttle: 0.9 }, 3]]).seen[0]).toBe('Power loop');
+  });
+  it('does not call ordinary turns tricks', () => {
+    expect(fly(up(), [[{ pitch: 0.7, yaw: 0.6 }, 6], [{ roll: 1 }, 1], [{ roll: -1 }, 1], [{ pitch: -1 }, 1]]).seen).toEqual([]);
+  });
+  it('drops when the throttle is cut in Acro', () => { const f = up(true); fly(f, [[{ throttle: -1 }, 1]]); expect(f.pos.y).toBeLessThan(57); });
 });
 
 const ctx = (o: Partial<FlightContext> = {}): FlightContext => ({ x: 0, z: 0, agl: 20, pilotDistance: 20, sightBlocked: false, personHorizontal: 200, personAny: 200, propertyDistance: 200, zones: ZONES, ...o });
@@ -119,6 +145,13 @@ describe('training area', () => {
   });
   it('lets you fly through each ring but not into its rim', () => {
     for (const g of GATES) { const y = terrain(g.x, g.z) + g.y; expect(world.hit([g.x, y, g.z], 0.2, 0)).toBeNull(); expect(world.hit([g.x + g.r, y, g.z], 0.2, 0)).toMatch(/ring/); }
+  });
+  it('has open floors and a container tunnel to fly through', () => {
+    for (let d = -9; d <= 9; d += 0.5) {
+      expect(world.hit([FRAME.x + 4.5, terrain(FRAME.x, FRAME.z) + 7.5, FRAME.z + d], 0.2, 0)).toBeNull();
+      expect(world.hit([TUNNEL.x, terrain(TUNNEL.x, TUNNEL.z) + 2.6, TUNNEL.z + d], 0.2, 0)).toBeNull();
+    }
+    expect(world.hit([FRAME.x, terrain(FRAME.x, FRAME.z) + 5, FRAME.z], 0.2, 0)).toBeNull(); // the hole in the floor
   });
   it('has a lake, solid buildings and landable roofs', () => {
     expect(isWater(-330, 90)).toBe(true); expect(isWater(0, 0)).toBe(false);
