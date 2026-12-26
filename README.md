@@ -18,7 +18,7 @@ npm run build:single   # one HTML file in dist-single/ that opens offline
 
 `.github/workflows/pages.yml` tests, builds and publishes the site on every push to `main`. In the repository settings, open Pages and set Source to "GitHub Actions". Free GitHub plans need the repository to be public.
 
-## How it plays
+## How it plays:
 
 - **Pick a country:** United States, United Kingdom, European Union, Canada, Australia or Japan. The height limit, no-fly zones, and distances from people and buildings all change.
 - **Optional training:** off by default. Turn it on before a flight for tasks and tips about obstacles.
