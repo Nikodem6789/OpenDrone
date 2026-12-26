@@ -1,5 +1,7 @@
 # OpenDrone
 
+
+A project that was made with AI out of boredom
 A drone flight simulator that runs in your browser. You fly a Potensic Atom 2 style camera drone on a screen laid out like the Potensic Eve app, under the drone rules of a country you choose.
 
 Unofficial. Not made or approved by Potensic.
