@@ -1,0 +1,79 @@
+type Kid = Node | string | null | undefined | false;
+type Props = Record<string, unknown>;
+/** Small element builder: h('button.big', { onclick }, 'Text'). */
+export function h<K extends keyof HTMLElementTagNameMap = 'div'>(sel: string, props: Props | null = null, ...kids: (Kid | Kid[])[]): HTMLElementTagNameMap[K] {
+  const [tag, ...cls] = sel.split('.');
+  const e = document.createElement(tag || 'div');
+  if (cls.length) e.className = cls.join(' ');
+  for (const [k, v] of Object.entries(props ?? {})) {
+    if (v === undefined || v === null || v === false) continue;
+    if (k.startsWith('on')) e.addEventListener(k.slice(2), v as EventListener);
+    else if (k === 'html') e.innerHTML = v as string;
+    else e.setAttribute(k, v === true ? '' : String(v));
+  }
+  e.append(...(kids.flat().filter((q) => q || q === '') as (Node | string)[]));
+  return e as HTMLElementTagNameMap[K];
+}
+const I = (body: string, box = 24) => `<svg viewBox="0 0 ${box} ${box}" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
+export const icons = {
+  back: I('<path d="M15 4l-8 8 8 8"/>'),
+  gimbal: I('<path d="M8 3h8M12 3v4"/><rect x="4" y="8" width="16" height="12" rx="4" fill="currentColor"/><circle cx="12" cy="14" r="3.4" fill="#111" stroke="none"/>'),
+  sat: I('<path d="M9 7l3-3 3 3-3 3zM14 12l3-3 3 3-3 3z" fill="currentColor"/><path d="M11 9l4 4-3 3-4-4zM5 13a6 6 0 006 6M3 17a4 4 0 004 4"/>'),
+  more: I('<g fill="currentColor" stroke="none"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></g>'),
+  photo: I('<rect x="3" y="5" width="18" height="14" rx="1.5"/><path d="M6 15l4-5 3 3 2-2 3 4"/>'),
+  video: I('<rect x="3" y="6" width="12" height="12" rx="2"/><path d="M15 11l6-4v10l-6-4z"/>'),
+  album: I('<path d="M6 3h12"/><rect x="3" y="6" width="18" height="15" rx="2.5" fill="currentColor"/><path d="M4 15c4-5 6 2 9-1s4-3 7-1" stroke="#111"/>'),
+  home: I('<ellipse cx="12" cy="17" rx="9.5" ry="4.2"/><path d="M12 3v10M8.5 9.5L12 13l3.5-3.5"/><path d="M10 16v2.6M14 16v2.6M10 17.3h4" stroke-width="1.4"/>'),
+  person: I('<circle cx="12" cy="7.5" r="4" fill="currentColor"/><path d="M4 21c0-5 3.5-7 8-7s8 2 8 7z" fill="currentColor"/>'),
+  cap: I('<path d="M12 4L1.5 9 12 14l10.5-5z" fill="currentColor"/><path d="M6 12v5c3 2.6 9 2.6 12 0v-5M22 9.5V15"/>'),
+  view: I('<path d="M4 8V5a1 1 0 011-1h3M16 4h3a1 1 0 011 1v3M20 16v3a1 1 0 01-1 1h-3M8 20H5a1 1 0 01-1-1v-3"/><path d="M9 10l6 4M15 10l-6 4"/><circle cx="8.4" cy="9.6" r="1.3"/><circle cx="15.6" cy="9.6" r="1.3"/><circle cx="8.4" cy="14.4" r="1.3"/><circle cx="15.6" cy="14.4" r="1.3"/>'),
+  camera: I('<path d="M3 8h4l2-3h6l2 3h4v11H3z"/><circle cx="12" cy="13" r="3.6"/>'),
+  alert: I('<path d="M6 19v-6a6 6 0 0112 0v6z" fill="currentColor"/><path d="M4 21h16M12 2v2M3.5 6l1.6 1.2M20.5 6l-1.6 1.2"/>'),
+  phone: I('<rect x="7" y="2.5" width="10" height="19" rx="2"/><path d="M11 18.5h2"/>'),
+  remote: I('<rect x="2" y="9" width="20" height="10" rx="4"/><circle cx="7" cy="14" r="1.8"/><circle cx="17" cy="14" r="1.8"/><path d="M9 9V5M15 9V5"/>'),
+  drone: I('<path d="M8 8l8 8M16 8l-8 8"/><circle cx="6" cy="6" r="3.2"/><circle cx="18" cy="6" r="3.2"/><circle cx="6" cy="18" r="3.2"/><circle cx="18" cy="18" r="3.2"/><rect x="9.5" y="9.5" width="5" height="5" rx="1" fill="currentColor"/>'),
+  globe: I('<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3.5 6 3.5 9s-.5 6-3.5 9c-3-3-3.5-6-3.5-9S9 6 12 3z"/>'),
+  arrow: I('<path d="M3 12h17M14 6l6 6-6 6"/>'),
+  close: I('<path d="M5 5l14 14M19 5L5 19"/>'),
+  chevron: I('<path d="M9 5l7 7-7 7"/>'),
+  map: I('<path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2zM9 4v14M15 6v14"/>'),
+  check: I('<path d="M4 12.5l5 5L20 6.5"/>'),
+  shrink: I('<path d="M4 4v13a3 3 0 003 3h13"/>'),
+  download: I('<path d="M12 3v12M7 10l5 5 5-5M4 20h16"/>'),
+  trash: I('<path d="M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14"/>'),
+};
+export const icon = (n: keyof typeof icons) => h<'span'>('span.i', { html: icons[n] });
+
+/** Slide-to-confirm control. Arrow-right or Enter also works, so it can be used without a pointer. */
+export function swipe(label: string, done: () => void) {
+  const knob = h('div.sw-knob', { html: icons.chevron + icons.chevron });
+  const el = h('div.swipe', { tabindex: 0, role: 'button', 'aria-label': label }, knob, h('span', null, label));
+  let x0 = 0, on = false, fin = false;
+  const go = () => { if (!fin) { fin = true; done(); } };
+  el.addEventListener('pointerdown', (e) => { on = true; x0 = e.clientX; el.setPointerCapture(e.pointerId); e.stopPropagation(); });
+  el.addEventListener('pointermove', (e) => {
+    if (!on) return;
+    const max = el.clientWidth - knob.offsetWidth - 8, x = Math.max(0, Math.min(max, e.clientX - x0));
+    knob.style.transform = `translateX(${x}px)`;
+    if (x >= max * 0.96) { on = false; go(); }
+  });
+  const end = () => { on = false; if (!fin) knob.style.transform = ''; };
+  el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end);
+  el.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === 'ArrowRight') { e.preventDefault(); go(); } });
+  return el;
+}
+export const segmented = <V>(options: [V, string][], get: () => V, set: (v: V) => void) => {
+  const box = h('div.seg', { role: 'group' });
+  const draw = () => box.replaceChildren(...options.map(([v, l]) => h('button', { 'aria-pressed': String(get() === v), onclick: () => { set(v); draw(); } }, l)));
+  draw(); return box;
+};
+export const toggle = (label: string, get: () => boolean, set: (v: boolean) => void) => {
+  const b = h('button.toggle', { role: 'switch', 'aria-label': label, 'aria-checked': String(get()), onclick: () => { set(!get()); b.setAttribute('aria-checked', String(get())); } });
+  return b;
+};
+export const slider = (label: string, min: number, max: number, step: number, get: () => number, set: (v: number) => void, show: (v: number) => string) => {
+  const out = h('output', null, show(get()));
+  const i = h<'input'>('input', { type: 'range', min, max, step, value: get(), 'aria-label': label, oninput: () => { set(+i.value); out.textContent = show(+i.value); } });
+  return h('div.slider', null, i, out);
+};
+export const row = (label: string, control: Node, note?: string) => h('div.row', null, h('div', null, h('div.row-t', null, label), note && h('div.row-n', null, note)), control);

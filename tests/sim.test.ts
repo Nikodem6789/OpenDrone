@@ -1,0 +1,133 @@
+import { describe, expect, it } from 'vitest';
+import { Vector3 } from 'three';
+import { Atom, MODES, type AtomEnv, type Sticks } from '../src/sim/atom';
+import { Fpv } from '../src/sim/fpv';
+import { evaluate, region, REGIONS, type FlightContext } from '../src/sim/rules';
+import { Referee, GRACE, MAX_STRIKES } from '../src/sim/referee';
+import { ColliderWorld } from '../src/sim/colliders';
+import { GATES, ZONES, isWater, makeBuildings, makePeople, makeTrees, terrain, zone, PILOT } from '../src/sim/layout';
+
+const none: Sticks = { throttle: 0, yaw: 0, pitch: 0, roll: 0 };
+const env = (o: Partial<AtomEnv> = {}): AtomEnv => ({ ground: 0, wind: new Vector3(), gust: new Vector3(), maxHeight: 120, maxDistance: 500, rthHeight: 30, drain: 1, sensitivity: 1, ...o });
+const run = (a: Atom, s: Partial<Sticks>, sec: number, e = env()) => { for (let t = 0; t < sec; t += 1 / 120) a.step({ ...none, ...s }, 1 / 120, e); };
+const flying = (y = 20) => { const a = new Atom(); a.phase = 'fly'; a.pos.y = y; return a; };
+
+describe('Atom 2 flight', () => {
+  it('takes off to a 1.2 m hover', () => {
+    const a = new Atom(); a.takeoff(); run(a, {}, 6);
+    expect(a.phase).toBe('fly'); expect(a.pos.y).toBeGreaterThan(1.05); expect(a.pos.y).toBeLessThan(1.35);
+  });
+  it.each(['V', 'N', 'S'] as const)('reaches the manual speeds in %s mode', (m) => {
+    const a = flying(30); a.mode = m; run(a, { pitch: 1 }, 12);
+    expect(-a.vel.z).toBeCloseTo(MODES[m].speed, 1);
+    run(a, { throttle: 1 }, 4); expect(a.vel.y).toBeCloseTo(MODES[m].up, 1);
+    run(a, { throttle: -1 }, 3); expect(a.vel.y).toBeCloseTo(-MODES[m].down, 1);
+  });
+  it('needs roughly 30 m to stop from Sport speed', () => {
+    const a = flying(30); a.mode = 'S'; run(a, { pitch: 1 }, 12);
+    const z = a.pos.z; run(a, {}, 12);
+    expect(z - a.pos.z).toBeGreaterThan(25); expect(z - a.pos.z).toBeLessThan(35);
+  });
+  it('refuses Sport low down and leaves it below 4 m', () => {
+    const a = flying(5); expect(a.setMode('S')).toMatch(/8 m/); expect(a.mode).toBe('N');
+    a.pos.y = 12; expect(a.setMode('S')).toBeNull(); a.pos.y = 3; run(a, {}, 0.1); expect(a.mode).toBe('N');
+  });
+  it('stays inside the height and distance fences', () => {
+    const a = flying(25); a.mode = 'V'; run(a, { pitch: 1, throttle: 1 }, 40, env({ maxHeight: 30, maxDistance: 30 }));
+    expect(a.pos.y).toBeLessThan(30.5); expect(a.homeDistance).toBeLessThan(31);
+  });
+  it('returns home: climbs, flies back and lands on the spot', () => {
+    const a = flying(10); a.pos.x = 120; a.pos.z = -80; a.returnHome();
+    let peak = 0;
+    for (let t = 0; t < 120 && a.phase !== 'ground'; t += 1 / 120) { a.step(none, 1 / 120, env()); peak = Math.max(peak, a.pos.y); if (a.pos.y <= 0) a.touchdown(0); }
+    expect(a.phase).toBe('ground'); expect(peak).toBeGreaterThan(29); expect(a.homeDistance).toBeLessThan(1.5);
+  });
+  it('lasts about 32 minutes at 5 m/s', () => {
+    const a = flying(30); a.vel.x = 5; const b = a.battery;
+    run(a, { pitch: 0.68 }, 60, env({ maxDistance: 1e6 }));
+    expect(100 / (b - a.battery)).toBeGreaterThan(29); expect(100 / (b - a.battery)).toBeLessThan(34);
+  });
+  it('gets pushed away by wind stronger than it can fight', () => {
+    const a = flying(30); run(a, {}, 10, env({ wind: new Vector3(22, 0, 0) })); expect(a.pos.x).toBeGreaterThan(10);
+    const b = flying(30); run(b, {}, 10, env({ wind: new Vector3(10, 0, 0) })); expect(Math.abs(b.pos.x)).toBeLessThan(0.5);
+  });
+});
+
+describe('FPV drone', () => {
+  it('holds height in Assisted mode but keeps drifting', () => {
+    const f = new Fpv(); f.pos.y = 20; f.flying = true;
+    const go = (s: Partial<Sticks>, sec: number) => { for (let t = 0; t < sec; t += 1 / 120) f.step({ ...none, ...s }, 1 / 120, new Vector3(), 1); };
+    go({ pitch: 1 }, 5); expect(-f.vel.z).toBeGreaterThan(12); expect(Math.abs(f.pos.y - 20)).toBeLessThan(3);
+    go({}, 1); expect(-f.vel.z).toBeGreaterThan(6);
+  });
+  it('can flip in Acro', () => {
+    const f = new Fpv(); f.acro = true; f.pos.y = 50; f.flying = true; let max = 0;
+    for (let t = 0; t < 1; t += 1 / 120) { f.step({ ...none, roll: 1 }, 1 / 120, new Vector3(), 1); max = Math.max(max, f.tilt); }
+    expect(max).toBeGreaterThan(3);
+  });
+});
+
+const ctx = (o: Partial<FlightContext> = {}): FlightContext => ({ x: 0, z: 0, agl: 20, pilotDistance: 20, sightBlocked: false, personHorizontal: 200, personAny: 200, propertyDistance: 200, zones: ZONES, ...o });
+const ids = (r: Parameters<typeof region>[0], o: Partial<FlightContext>) => evaluate(region(r), ctx(o)).map((v) => v.id);
+
+describe('country rules', () => {
+  it('allows an ordinary flight near home everywhere', () => { for (const r of REGIONS) expect(evaluate(r, ctx())).toEqual([]); });
+  it('uses each country height limit', () => {
+    expect(ids('uk', { agl: 125 })).toContain('height'); expect(ids('jp', { agl: 125 })).toEqual([]); expect(ids('jp', { agl: 155 })).toContain('height');
+  });
+  it('lets sub-250 g drones near people in the UK and EU but not in Australia or Japan', () => {
+    const near = { personHorizontal: 12, personAny: 23 };
+    expect(ids('uk', near)).toEqual([]); expect(ids('eu', near)).toEqual([]);
+    expect(ids('au', near)).toEqual(['people']); expect(ids('jp', near)).toEqual(['people']);
+  });
+  it('bans crowds everywhere', () => { const e = zone('event'); for (const r of REGIONS) expect(ids(r.id, { x: e.x, z: e.z })).toContain('event'); });
+  it('bans the town only in Japan, and national parks only in the US and Canada', () => {
+    const t = zone('town'), p = zone('park');
+    expect(REGIONS.filter((r) => ids(r.id, { x: t.x, z: t.z }).includes('town')).map((r) => r.id)).toEqual(['jp']);
+    expect(REGIONS.filter((r) => ids(r.id, { x: p.x, z: p.z }).includes('park')).map((r) => r.id)).toEqual(['us', 'ca']);
+  });
+  it('gives Australia a 45 m cap near the airfield, but never over the runway', () => {
+    const a = zone('airfield'), edge = { x: a.x, z: a.z - 150 };
+    expect(ids('au', { ...edge, agl: 30 })).toEqual([]); expect(ids('au', { ...edge, agl: 60 })).toContain('airfield');
+    expect(ids('au', { x: a.x, z: a.z, agl: 5 })).toContain('airfield'); expect(ids('uk', { ...edge, agl: 5 })).toContain('airfield');
+  });
+});
+
+describe('strikes', () => {
+  const v = [{ id: 'height', title: '', text: '', basis: 'law' as const }];
+  const go = (r: Referee, on: boolean, sec: number) => { for (let t = 0; t < sec; t += 0.1) r.update(on ? v : [], 0.1); };
+  it('warns first, then strikes when you stay too long, then you are out', () => {
+    const r = new Referee(); go(r, true, GRACE - 1); expect(r.strikes).toHaveLength(0);
+    go(r, true, 2); expect(r.strikes).toHaveLength(1); go(r, true, 40); expect(r.strikes).toHaveLength(MAX_STRIKES); expect(r.out).toBe(true);
+  });
+  it('charges one strike at a time when one mistake breaks several rules', () => {
+    const r = new Referee(), many = ['town', 'property', 'people'].map((id) => ({ ...v[0], id }));
+    for (let t = 0; t < GRACE + 5; t += 0.1) r.update(many, 0.1);
+    expect(r.strikes).toHaveLength(1);
+  });
+  it('strikes for breaking the same rule too many times', () => {
+    const r = new Referee(); for (let i = 0; i < 3; i++) { go(r, true, 0.5); go(r, false, 5); }
+    expect(r.strikes.map((s) => s.reason)).toEqual(['too many times']);
+  });
+});
+
+describe('training area', () => {
+  const world = new ColliderWorld(makeBuildings(), makeTrees());
+  it('has a clear takeoff point outside every zone', () => {
+    expect(world.hit([0, 1, 0], 0.5, 0)).toBeNull(); for (const q of ZONES) expect(Math.hypot(q.x, q.z)).toBeGreaterThan(200);
+    expect(makePeople().every((p) => Math.hypot(p.x, p.z) > 35)).toBe(true); expect(terrain(0, 0)).toBeCloseTo(0, 1);
+  });
+  it('lets you fly through each ring but not into its rim', () => {
+    for (const g of GATES) { const y = terrain(g.x, g.z) + g.y; expect(world.hit([g.x, y, g.z], 0.2, 0)).toBeNull(); expect(world.hit([g.x + g.r, y, g.z], 0.2, 0)).toMatch(/ring/); }
+  });
+  it('has a lake, solid buildings and landable roofs', () => {
+    expect(isWater(-330, 90)).toBe(true); expect(isWater(0, 0)).toBe(false);
+    const b = makeBuildings().find((q) => !q.roof)!, y = terrain(b.x, b.z);
+    expect(world.hit([b.x, y + 2, b.z], 0.2, 0)).toMatch(/building/); expect(world.support(b.x, y + b.h + 1, b.z)).toBeCloseTo(y + b.h);
+  });
+  it('keeps every zone reachable by line of sight rules', () => { for (const q of ZONES) expect(Math.hypot(q.x - PILOT.x, q.z - PILOT.z)).toBeLessThan(450); });
+  it('blocks sight behind a tall building', () => {
+    const b = makeBuildings().find((q) => q.x > 200 && q.h > 15)!;
+    const k = 1 + 25 / Math.hypot(b.x, b.z); expect(world.blocked([0, 1.7, 7], [b.x * k, 4, b.z * k])).toBe(true);
+  });
+});
