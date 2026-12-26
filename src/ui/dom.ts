@@ -23,6 +23,9 @@ export function local(e: PointerEvent, el: HTMLElement) {
 }
 const I = (body: string, box = 24) => `<svg viewBox="0 0 ${box} ${box}" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
 export const icons = {
+  logo: I('<g stroke-width="3"><path d="M14.6 3.4a9 9 0 016 6M20.6 14.6a9 9 0 01-6 6M9.400 20.600a9 9 0 01-6-6M3.400 9.400a9 9 0 016-6"/></g><circle cx="12" cy="12" r="3" fill="currentColor" stroke="none"/>'),
+  sliders: I('<path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.6"/><circle cx="8" cy="17" r="2.6"/>'),
+  tilt: I('<circle cx="12" cy="12" r="8.500"/><path d="M4.500 15l15-6"/>'),
   back: I('<path d="M15 4l-8 8 8 8"/>'),
   gimbal: I('<path d="M8 3h8M12 3v4"/><rect x="4" y="8" width="16" height="12" rx="4" fill="currentColor"/><circle cx="12" cy="14" r="3.4" fill="#111" stroke="none"/>'),
   sat: I('<path d="M9 7l3-3 3 3-3 3zM14 12l3-3 3 3-3 3z" fill="currentColor"/><path d="M11 9l4 4-3 3-4-4zM5 13a6 6 0 006 6M3 17a4 4 0 004 4"/>'),
@@ -45,7 +48,7 @@ export const icons = {
   chevron: I('<path d="M9 5l7 7-7 7"/>'),
   map: I('<path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2zM9 4v14M15 6v14"/>'),
   check: I('<path d="M4 12.5l5 5L20 6.5"/>'),
-  shrink: I('<path d="M4 4v13a3 3 0 003 3h13"/>'),
+  shrink: I('<path d="M6 12h12" stroke-width="2.600"/>'),
   download: I('<path d="M12 3v12M7 10l5 5 5-5M4 20h16"/>'),
   unfull: I('<path d="M9 4v5H4M15 4v5h5M20 15h-5v5M4 15h5v5"/>'),
   full: I('<path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/>'),
@@ -60,25 +63,6 @@ export const icons = {
 };
 export const icon = (n: keyof typeof icons) => h<'span'>('span.i', { html: icons[n] });
 
-/** Slide-to-confirm control. Arrow-right or Enter also works, so it can be used without a pointer. */
-export function swipe(label: string, done: () => void) {
-  const knob = h('div.sw-knob', { html: icons.chevron + icons.chevron });
-  const el = h('div.swipe', { tabindex: 0, role: 'button', 'aria-label': label }, knob, h('span', null, label));
-  const along = (e: PointerEvent) => (view.turned ? e.clientY : e.clientX);
-  let x0 = 0, on = false, fin = false;
-  const go = () => { if (!fin) { fin = true; done(); } };
-  el.addEventListener('pointerdown', (e) => { on = true; x0 = along(e); el.setPointerCapture(e.pointerId); e.stopPropagation(); });
-  el.addEventListener('pointermove', (e) => {
-    if (!on) return;
-    const max = el.clientWidth - knob.offsetWidth - 8, x = Math.max(0, Math.min(max, along(e) - x0));
-    knob.style.transform = `translateX(${x}px)`;
-    if (x >= max * 0.96) { on = false; go(); }
-  });
-  const end = () => { on = false; if (!fin) knob.style.transform = ''; };
-  el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end);
-  el.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === 'ArrowRight') { e.preventDefault(); go(); } });
-  return el;
-}
 export const segmented = <V>(options: [V, string][], get: () => V, set: (v: V) => void) => {
   const box = h('div.seg', { role: 'group' });
   const draw = () => box.replaceChildren(...options.map(([v, l]) => h('button', { 'aria-pressed': String(get() === v), onclick: () => { set(v); draw(); } }, l)));

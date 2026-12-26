@@ -2,7 +2,7 @@
 
 
 A project that was made with AI out of boredom
-A drone flight simulator that runs in your browser. Fly eight drones over five maps on a screen laid out like the Potensic Eve app, with no rules at all or under the drone rules of a country you choose.
+A drone flight simulator that runs in your browser. Fly eight drones over five maps with no rules at all or under the drone rules of a country you choose.
 
 Unofficial. Not made or approved by Potensic or DJI.
 
@@ -32,7 +32,7 @@ npm run build:single   # one HTML file in dist-single/ that opens offline
 - **Battery drain:** a slider from off to 10 times real speed.
 - **Optional training:** off by default. Turn it on before a flight for tasks and tips about obstacles.
 - **Strikes:** break a rule and you have 6 seconds to fix it. Staying too long, or breaking the same rule three times, costs a strike. Three strikes and you restart.
-- **Game over:** crashing, landing in water, running out of battery in the air, or hitting a person.
+- **Game over:** crashing, landing in water, running out of battery in the air, or hitting a person. When the battery runs out the motors stop and the drone falls, and the game over screen shows the last moment you could still have flown home.
 - **Views:** first person (drone camera) or third person.
 - **Phones:** works held either way up. Upright phones get the same sideways layout, turned.
 

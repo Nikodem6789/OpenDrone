@@ -11,6 +11,7 @@ import { COURSE, FRAMES, TUNNELS, GATES, ZONES, isWater, loadMap, makeBuildings,
 import { MAPS, type Gate } from '../src/sim/maps';
 import { CRAFTS, craftOf, topSpeed } from '../src/sim/craft';
 import { STAR_BONUS, STAR_TIME, Run, levelAt, medal, targets, through, throughGap, xpFor } from '../src/sim/run';
+import { PowerLog } from '../src/sim/power';
 import type { FpvCraft } from '../src/sim/fpv';
 import type { GpsCraft } from '../src/sim/atom';
 
@@ -239,5 +240,18 @@ describe('game modes', () => {
     loadMap('valley'); const [b, s, g] = targets('race', COURSE, 10); expect(b).toBeGreaterThan(s); expect(s).toBeGreaterThan(g);
     expect([b + 1, b, s, g].map((v) => medal('race', v, [b, s, g]))).toEqual([0, 1, 2, 3]); expect(medal('stars', 18, targets('stars', [], 0))).toBe(2);
     for (let l = 1; l < 30; l++) { expect(levelAt(xpFor(l))).toBe(l); expect(xpFor(l + 1)).toBeGreaterThan(xpFor(l)); }
+  });
+});
+
+describe('Battery report', () => {
+  it('finds the last moment you could still fly home', () => {
+    const log = new PowerLog(); for (let t = 0; t <= 100; t += 0.5) log.add(t, 100 - t, t * 10, 20);
+    const r = log.report(10, 1.3 * (100 / 60), 1); // a full battery is 100 s of cruising
+    expect(r.time).toBe(100); expect(r.last!.t).toBeGreaterThan(40); expect(r.last!.t).toBeLessThan(47);
+    expect(r.last!.battery).toBeGreaterThanOrEqual(r.last!.need);
+  });
+  it('stays short on long flights and keeps the final empty sample', () => {
+    const log = new PowerLog(); for (let t = 0; t < 3000; t += 0.5) log.add(t, 100 - t / 30.1, 5, 2); log.add(3000, 0, 5, 2);
+    const r = log.report(10, 30, 1); expect(r.samples.length).toBeLessThan(402); expect(r.samples[r.samples.length - 1].battery).toBe(0); expect(r.last!.t).toBeGreaterThan(2700);
   });
 });
