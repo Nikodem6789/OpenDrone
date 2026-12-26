@@ -47,6 +47,7 @@ export const icons = {
   check: I('<path d="M4 12.5l5 5L20 6.5"/>'),
   shrink: I('<path d="M4 4v13a3 3 0 003 3h13"/>'),
   download: I('<path d="M12 3v12M7 10l5 5 5-5M4 20h16"/>'),
+  unfull: I('<path d="M9 4v5H4M15 4v5h5M20 15h-5v5M4 15h5v5"/>'),
   full: I('<path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/>'),
   up: I('<path d="M12 20V5M5 12l7-7 7 7"/>'),
   spin: I('<path d="M20 12a8 8 0 11-2.6-5.9M20 3v5h-5"/>'),

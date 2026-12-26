@@ -55,6 +55,8 @@ npm run build:single   # one HTML file in dist-single/ that opens offline
 
 Touch screens get two on-screen sticks, a Take off button, and flip buttons for the FPV drone.
 
+The full screen button is on the home screen and at the left of the flight screen. iPhones do not allow it on web pages; there, open the page in Safari and choose Share, then Add to Home Screen.
+
 ## What is real and what is not
 
 - Speeds, Sport Mode limits, Beginner Mode, camera angles and return-to-home steps come from the Atom 2 manual. Acceleration, tilt and battery use in wind are estimates, and so is everything about the FPV drone.

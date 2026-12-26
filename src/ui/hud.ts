@@ -24,7 +24,7 @@ export class Hud {
   private showAtt = false; private mapState: 'small' | 'big' | 'min' = 'small';
   private toastT = 0; private lessonT = 0; private trickT = 0; private slow = 0;
 
-  constructor(private game: Game, input: Input, private map: MiniMap, private go: { back(): void; settings(): void; album(): void }) {
+  constructor(private game: Game, input: Input, private map: MiniMap, private go: { back(): void; settings(): void; album(): void; full(): void }) {
     const r = (k: string, e: HTMLElement) => (this.$[k] = e);
     const btn = (k: string, label: string, on: (e: Event) => void, ...kids: (Node | string)[]) => r(k, h('button.' + k, { 'aria-label': label, title: label, onclick: (e: Event) => { e.stopPropagation(); on(e); } }, ...kids));
     const mapC = h<'canvas'>('canvas.mapc'), attC = h<'canvas'>('canvas.attc'); this.$.mapC = mapC; this.$.attC = attC;
@@ -43,6 +43,7 @@ export class Hud {
       r('tele', h('div.tele')),
       r('alert', h('div.alert', { role: 'alert' })),
       h('div.side', null,
+        btn('fullb', 'Full screen', () => this.go.full(), icon('full')),
         btn('homeb', 'Take off, land or return home', () => this.homeMenu(), icon('home')),
         btn('acrob', 'Switch between Assisted and Acro', () => this.action('acro'), icon('spin'), r('acroL', h('small'))),
         btn('viewb', 'Switch between first and third person', () => this.action('view'), icon('view'), r('viewL', h('small')))),
@@ -177,6 +178,7 @@ export class Hud {
     this.$.mapbox.dataset.state = this.mapState; this.$.mapmin.classList.toggle('on', this.mapState === 'min');
     this.$.mapbox.classList.toggle('att', this.showAtt); this.slow = 1;
   }
+  full(on: boolean) { const b = this.$.fullb, t = on ? 'Exit full screen' : 'Full screen'; b.replaceChildren(icon(on ? 'unfull' : 'full')); b.title = t; b.setAttribute('aria-label', t); }
   private tipText() { const t = this.game.isFpv ? FTIPS : settings.rules ? TIPS : TIPS.filter((q) => !q.startsWith('Red')); return t[Math.floor(this.game.time / 12) % t.length]; }
   private sats() { return 27 + Math.round(Math.sin(this.game.time * 0.13) * 2); }
   private signal() { const g = this.game, d = Math.hypot(g.pos.x, g.pos.z); return Math.max(1, (d < 260 ? 4 : 3) - (g.violations.some((v) => v.title === 'Drone hidden from view') ? 2 : 0)); }

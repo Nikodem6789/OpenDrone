@@ -12,7 +12,7 @@ let lastFocus: Element | null = null;
 export const setHost = (e: HTMLElement) => (host = e);
 export const isOpen = () => !!host.firstChild;
 export function closePanel(silent = false) { if (!isOpen()) return; host.replaceChildren(); (lastFocus as HTMLElement | null)?.focus?.({ preventScroll: true }); if (!silent) onClose(); }
-function panel(cls: string, title: string, body: (Node | false | null)[], close: (() => void) | null = () => {}, footer: Node | false = false) {
+export function panel(cls: string, title: string, body: (Node | false | null)[], close: (() => void) | null = () => {}, footer: Node | false = false) {
   if (!isOpen()) lastFocus = document.activeElement;
   onClose = close ?? (() => {});
   const p = h('section.panel.' + cls, { role: 'dialog', 'aria-modal': 'true', 'aria-label': title, tabindex: -1 }, h('header', null, h('h2', null, title), close && h('button.x', { 'aria-label': 'Close', onclick: () => closePanel() }, icon('close'))), h('div.body', null, body), footer && h('footer', null, footer));

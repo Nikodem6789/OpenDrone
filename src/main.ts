@@ -22,11 +22,18 @@ function start() {
   const map = new MiniMap(game.buildings, game.trees), panels = h('div.panels'); S.setHost(panels);
   let flying = false;
 
-  /** Phones only: hide the browser bars, and turn sideways where the browser allows it. */
+  /** Hide the browser bars, and turn sideways where the browser allows it. Phones also do this when a flight starts, unless you left full screen yourself. */
+  let leftFull = false;
   const fullscreen = (auto = false) => {
-    if (auto && !matchMedia('(pointer: coarse)').matches) return;
+    if (auto && (leftFull || !matchMedia('(pointer: coarse)').matches)) return;
     if (document.fullscreenElement) { if (!auto) void document.exitFullscreen(); return; }
-    document.documentElement.requestFullscreen?.().then(() => (screen.orientation as unknown as { lock?(o: string): Promise<void> }).lock?.('landscape')).catch(() => { /* not allowed here; the page still works */ });
+    const refused = () => {
+      if (auto) return;
+      const fly = flying && !game.over; if (fly) pause();
+      S.panel('mid', 'Full screen is not available here', [h('p', null, matchMedia('(pointer: coarse)').matches ? 'On an iPhone, open this page in Safari, tap Share, then Add to Home Screen. Opening it from there fills the whole screen.' : 'Open the page in its own browser tab and try again, or press F11.')], () => { if (fly) resume(); });
+    };
+    if (!document.fullscreenEnabled) { refused(); return; }
+    document.documentElement.requestFullscreen({ navigationUI: 'hide' }).then(() => (screen.orientation as unknown as { lock?(o: string): Promise<void> }).lock?.('landscape').catch(() => { /* this device cannot lock its rotation */ }), refused);
   };
   const resume = () => { game.paused = false; input.release(); input.enabled = flying && !game.over; };
   const pause = () => { game.paused = true; input.enabled = false; input.release(); hud.close(); };
@@ -40,6 +47,7 @@ function start() {
     back: () => { if (game.airborne) { pause(); S.pausePanel(nav, resume); } else nav.home(); },
     settings: () => { pause(); S.settingsPanel(nav, true, resume); },
     album: () => { pause(); void S.albumPanel(resume); },
+    full: () => fullscreen(),
   });
   game.onEnd = (e) => { input.enabled = false; hud.close(); S.endPanel(nav, e, game); };
   input.onAction = (a) => {
@@ -51,8 +59,13 @@ function start() {
 
   const regionL = h('span'), craft = h('div.pick', { role: 'group', 'aria-label': 'Drone' });
   const label = () => { regionL.textContent = !settings.rules ? 'Free flight, no rules' : settings.region ? `${region(settings.region).name} rules` : 'Choose a country'; craft.replaceChildren(...([['atom', 'Atom 2'], ['fpv', 'FPV']] as const).map(([k, n]) => h('button', { 'aria-pressed': String(settings.craft === k), onclick: () => { settings.craft = k; saveSettings(); label(); } }, n))); };
+  const fullB = h('button.fullb', { onclick: () => fullscreen() });
+  const fullLabel = () => { const on = !!document.fullscreenElement; fullB.replaceChildren(icon(on ? 'unfull' : 'full'), on ? 'Exit full screen' : 'Full screen'); hud.full(on); };
+  document.addEventListener('fullscreenchange', () => { leftFull = !document.fullscreenElement; fullLabel(); }); fullLabel();
+  // Already opened from the Home Screen as an app: there is nothing left to hide.
+  if (matchMedia('(display-mode: standalone)').matches || (navigator as { standalone?: boolean }).standalone) app.classList.add('installed');
   const home = h('main.home', null,
-    h('div.htop', null, h('div.brand', null, icon('drone'), h('h1', null, 'OpenDrone')), h('button', { onclick: () => S.regionPicker(nav) }, icon('globe'), regionL), document.fullscreenEnabled && h('button', { 'aria-label': 'Full screen', title: 'Full screen', onclick: () => fullscreen() }, icon('full'))),
+    h('div.htop', null, h('div.brand', null, icon('drone'), h('h1', null, 'OpenDrone')), h('button', { onclick: () => S.regionPicker(nav) }, icon('globe'), regionL), fullB),
     h('div.hbot', null,
       h('nav', null, h('button', { onclick: () => S.academy(nav) }, icon('cap'), 'Academy'), h('button', { onclick: () => void S.albumPanel(() => {}) }, icon('album'), 'Album'), h('button', { onclick: () => S.mePanel() }, icon('person'), 'Me'), h('button', { onclick: () => S.settingsPanel(nav, false, () => {}) }, icon('more'), 'Settings')),
       h('div.go', null,

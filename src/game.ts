@@ -336,5 +336,6 @@ export class Game {
     this.size = [w, h];
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2) * this.quality); this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
+    if (this.running) this.render(); // resizing blanks the picture, so redraw before it is shown
   }
 }
