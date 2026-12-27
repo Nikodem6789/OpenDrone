@@ -3,6 +3,7 @@ import type { Input, Action } from '../input';
 import type { FlightMode } from '../sim/atom';
 import { Vector3 } from 'three';
 import { VideoExport } from '../video';
+import type { Seat } from '../game';
 import { REPLAY_MAX, type ReplayCam } from '../replay';
 import { MAX_STRIKES } from '../sim/referee';
 import { album } from '../album';
@@ -51,7 +52,8 @@ export class Hud {
         btn('homeb', 'Take off, land or return home', () => this.homeMenu(), icon('home'), r('homeL', h('small'))),
         btn('acrob', 'Switch between Assisted and Acro', () => this.action('acro'), icon('spin'), r('acroL', h('small'))),
         btn('replayb', 'Instant replay', () => this.go.replay(), icon('replay'), h('small', null, 'Replay')),
-        btn('viewb', 'Switch between first and third person', () => this.action('view'), icon('view'), r('viewL', h('small')))),
+        btn('viewb', 'Switch between first, second and third person', () => this.action('view'), icon('view'), r('viewL', h('small'))),
+        btn('lookb', 'Look down at the controller', () => this.action('look'), icon('remote'), r('lookL', h('small')))),
       r('mapbox', h('div.mapbox', null, h('div.ring'), h('div.disc', null, mapC, attC),
         btn('swap', 'Switch map and attitude indicator', () => { this.showAtt = !this.showAtt; this.sync(); }, icon('tilt')),
         btn('shrink', 'Shrink map', () => { this.mapState = 'min'; this.sync(); }, icon('shrink')),
@@ -63,9 +65,11 @@ export class Hud {
       btn('params', 'Camera settings', () => this.camera()),
       btn('zoom', 'Zoom', () => this.setZoom(this.game.zoom >= this.maxZoom ? 1 : Math.floor(this.game.zoom) + 1)),
       r('flips', h('div.flips', { role: 'group', 'aria-label': 'Flips' }, ...(['front', 'left', 'right', 'back'] as const).map((k) => h('button.f-' + k, { 'aria-label': `${k} flip`, title: `${k} flip`, onpointerdown: (e: Event) => { e.preventDefault(); this.action(`flip-${k}`); }, onclick: (e: MouseEvent) => { if (!e.detail) this.action(`flip-${k}`); } }, icon('up'))), h('span', null, 'Flip'))),
-      r('cross', h('div.cross')), r('trick', h('div.trick', { role: 'status' })), r('split', h('div.split', { role: 'status' })), r('mark', h('div.mark', { 'aria-hidden': 'true' }, h('i'), h('span'))),
+      r('cross', h('div.cross')), r('trick', h('div.trick', { role: 'status' })), r('split', h('div.split', { role: 'status' })), r('mark', h('div.mark', { 'aria-hidden': 'true' }, h('i'), h('span'))), r('spot', h('div.spot', { 'aria-hidden': 'true' }, h('i'), h('span'))),
       btn('cool', 'Watch the replay', () => this.go.replay(), icon('replay'), 'Watch replay'), r('rbar', h('div.rbar')),
-      r('launch', h('div.launch', null, r('tip', h('p.tip')), r('hint', h('p')), h('button.primary', { onclick: () => { this.close(); startAudio(); this.game.takeoff(); } }, icon('up'), 'Take off'))),
+      r('launch', h('div.launch', null, r('tip', h('p.tip')), r('hint', h('p')),
+        r('lock', h('div.lock', { role: 'status' }, r('lockd', h('div.lockd', { 'aria-hidden': 'true' }, h('u', null, h('i')), h('u', null, h('i')))), h('span', null, h('b', null, 'Unlock the motors'), r('lockh', h('span'))))),
+        h('button.primary', { onclick: () => { this.close(); startAudio(); this.game.takeoff(); } }, icon('up'), 'Take off'))),
       r('lesson', h('div.lesson', { role: 'status' })), r('toast', h('div.toast', { role: 'status' })));
     this.feed.append(h('div.rail', null,
       btn('shootm', 'Shooting mode', () => this.modes(), r('shootI', h('span'))),
@@ -77,6 +81,11 @@ export class Hud {
     input.bindStick(this.$.sl, 0); input.bindStick(this.$.sr, 1);
     mapC.addEventListener('click', () => { this.mapState = this.mapState === 'big' ? 'small' : 'big'; this.sync(); });
     game.canvas.addEventListener('pointerdown', () => { startAudio(); this.close(); });
+    // Second person: drag the picture to look around.
+    let drag = -1, at = { x: 0, y: 0 };
+    game.canvas.addEventListener('pointerdown', (e) => { if (game.seat !== 'second' || drag >= 0) return; drag = e.pointerId; at = local(e, game.canvas); game.canvas.setPointerCapture(drag); });
+    game.canvas.addEventListener('pointermove', (e) => { if (e.pointerId !== drag) return; const q = local(e, game.canvas); game.look((q.x - at.x) * 0.005, (at.y - q.y) * 0.005); at = q; });
+    const drop = (e: PointerEvent) => { if (e.pointerId === drag) { drag = -1; game.lookEnd(); } }; game.canvas.addEventListener('pointerup', drop); game.canvas.addEventListener('pointercancel', drop);
     game.canvas.addEventListener('contextmenu', (e) => e.preventDefault());
     this.feed.addEventListener('wheel', (e) => { if (!game.isFpv && !(e.target as Element).closest('.pop')) this.setZoom(game.zoom * (e.deltaY < 0 ? 1.08 : 0.93)); }, { passive: true });
     // Camera tilt slider: works like the controller's left dial.
@@ -194,7 +203,8 @@ export class Hud {
     if (a === 'replay') { this.go.replay(); return; }
     if (a === 'takeoff') { if (!g.airborne) { this.close(); g.takeoff(); } else g.land(); }
     if (a === 'rth') g.rth();
-    if (a === 'view') { g.thirdPerson = !g.thirdPerson; this.toast(g.thirdPerson ? 'Third person' : 'First person'); }
+    if (a === 'view') { const next: Record<Seat, [Seat, string]> = { first: ['second', 'Second person: what the pilot sees. Drag to look around'], second: ['third', 'Third person'], third: ['first', 'First person'] }; const [seat, say] = next[g.seat]; g.seat = seat; g.setLook(false); this.toast(say); }
+    if (a === 'look') { if (g.seat !== 'second') { g.seat = 'second'; g.setLook(true); } else g.setLook(!g.lookDown); }
     if (a === 'V' || a === 'N' || a === 'S') g.setMode(a);
     if (a === 'acro' && g.isFpv) { g.setAcro(!settings.acro); saveSettings(); this.toast(settings.acro ? 'Acro: the drone will not level itself' : 'Assisted: the drone levels itself'); }
     if (a === 'gimbal' && !g.isFpv) g.atom.gimbal = g.atom.gimbal < -45 ? 0 : -90;
@@ -235,6 +245,12 @@ export class Hud {
   private signal() { const g = this.game, d = Math.hypot(g.pos.x, g.pos.z); return Math.max(1, (d < 260 ? 4 : 3) - (g.violations.some((v) => v.title === 'Drone hidden from view') ? 2 : 0)); }
   private left() { const g = this.game; return g.isFpv ? (g.battery / 100) * g.craft.minutes * 60 / settings.drain : g.atom.secondsLeft(settings.drain); }
 
+  /** From the ground a drone soon looks tiny, so ring it. */
+  private point2() {
+    const g = this.game, e = this.$.spot, d = g.pos.distanceTo(g.eyes), on = g.seat === 'second' && !g.over && !g.dead && d > 22 && !g.lookDown; e.classList.toggle('on', on); if (!on) return;
+    const v = g.pos.clone().project(g.camera); if (v.z > 1 || Math.abs(v.x) > 1 || Math.abs(v.y) > 1) { e.classList.remove('on'); return; }
+    e.style.left = `${(v.x + 1) * 50}%`; e.style.top = `${(1 - v.y) * 50}%`; e.lastChild!.textContent = `${dist(d)} ${distUnit()}`;
+  }
   /** Points at the next ring or star, or at the edge of the screen when it is out of view. */
   private point() {
     const g = this.game, t = g.replay ? null : g.target, m = this.$.mark; m.classList.toggle('on', !!t && g.running); if (!t) return;
@@ -263,8 +279,8 @@ export class Hud {
 
     this.slow += dt; if (this.slow < 0.08) return; this.slow = 0;
     set('mode', g.isFpv ? (settings.acro ? 'Acro' : 'Assisted') : g.atom.craft.modes[g.atom.mode].name);
-    const ph = g.isFpv ? (g.fpv.flying ? 'Flying' : 'Ready') : { ground: 'Ready', idle: 'Motors on', takeoff: 'Taking off', fly: 'Flying', landing: 'Landing', rth: 'Going home' }[g.atom.phase];
-    set('phase', ph); set('homeL', !g.airborne ? 'Take off' : g.atom.phase === 'rth' || g.atom.phase === 'landing' ? 'Cancel' : 'Land'); $.homeb.classList.toggle('active', !g.isFpv && (g.atom.phase === 'rth' || g.atom.phase === 'landing'));
+    const ph = g.isFpv ? (g.fpv.flying ? 'Flying' : g.armed ? 'Motors on' : 'Locked') : { ground: 'Locked', idle: 'Motors on', takeoff: 'Taking off', fly: 'Flying', landing: 'Landing', rth: 'Going home' }[g.atom.phase];
+    set('phase', ph); set('homeL', !g.airborne ? (g.armed ? 'Take off' : 'Locked') : g.atom.phase === 'rth' || g.atom.phase === 'landing' ? 'Cancel' : 'Land'); $.homeb.classList.toggle('active', !g.isFpv && (g.atom.phase === 'rth' || g.atom.phase === 'landing'));
     set('gimV', `${Math.round(g.atom.gimbal)}°`); set('satV', g.isFpv ? '0' : String(this.sats()));
     const sig = this.signal(); [...$.bars.children].forEach((b, i) => b.classList.toggle('on', i < sig));
     const b = Math.ceil(g.battery); set('batV', `${b}%`); set('batT', `${clock(this.left())} left`); $.bat.classList.toggle('low', b <= 20); $.mapbox.style.setProperty('--b', `${b}%`); $.mapbox.style.setProperty('--c', b > 40 ? '#fff' : b > 20 ? '#ffc928' : '#ff3d7f');
@@ -278,8 +294,9 @@ export class Hud {
     set('train', `Training ${g.tasks.filter((t) => t.done).length}/${g.tasks.length}`);
     set('score', `${g.tricks.score.toLocaleString()} pts${g.tricks.combo > 1 ? ` x${g.tricks.combo}` : ''}`); set('acroL', settings.acro ? 'Acro' : 'Assist');
     const run = g.run; $.run.hidden = !run; if (run) set('run', run.mode === 'race' ? `Ring ${Math.min(run.next + 1, run.course.length)}/${run.course.length}   ${run.time.toFixed(1)} s` : run.mode === 'stars' ? `★ ${run.count}   ${Math.ceil(run.left)} s` : `${Math.ceil(run.left)} s left`); $.run.classList.toggle('hurry', !!run && run.mode !== 'race' && run.started && run.left < 10);
-    $.cross.hidden = g.thirdPerson || !!g.over;
-    const ready = !g.airborne && !g.over && g.atom.phase !== 'idle'; $.launch.classList.toggle('on', ready);
+    $.cross.hidden = g.seat !== 'first' || !!g.over;
+    const ready = !g.airborne && !g.over ;  $.launch.classList.toggle('on', ready); $.launch.classList.toggle('locked', !g.armed); this.feed.classList.toggle('locked', ready && !g.armed); set('lockh', settings.sticks && navigator.maxTouchPoints > 0 ? 'Hold both sticks down and inwards' : 'Hold S + D and ↓ + ← together');
+    $.lockd.style.setProperty('--u', `${Math.round(g.unlock * 100)}%`); this.point2();
     if (ready) set('hint', settings.sticks ? 'Left: height and turn. Right: move.' : g.isFpv ? 'W A S D: height and turn. Arrows: move. Shift + arrows: flips.' : 'W A S D: height and turn. Arrows: move. H: return home.');
     const w = [...g.violations].sort((a, c) => g.referee.remaining(a.id) - g.referee.remaining(c.id))[0];
     let alert = '', left = '', cls = '';
@@ -291,7 +308,7 @@ export class Hud {
     const key = alert + left; if ($.alert.dataset.k !== key) { $.alert.dataset.k = key; $.alert.className = `alert ${cls}`; $.alert.replaceChildren(...(alert ? [icon('alert'), h('span', null, alert), ...(left ? [h('b', null, left)] : [])] : [])); }
 
     set('tip', settings.tips ? this.tipText() : '');
-    set('viewL', g.thirdPerson ? '3rd' : '1st'); set('zoom', `${g.zoom % 1 < 0.05 ? Math.round(g.zoom) : g.zoom.toFixed(1)}x`);
+    set('viewL', { first: '1st', second: '2nd', third: '3rd' }[g.seat]); this.feed.classList.toggle('second', g.seat === 'second'); set('lookL', g.lookDown ? 'Drone' : 'Controller'); set('zoom', `${g.zoom % 1 < 0.05 ? Math.round(g.zoom) : g.zoom.toFixed(1)}x`);
     const ex = this.manual ? `ISO ${this.iso} 1/${this.shutter}` : `EV ${this.ev > 0 ? '+' : ''}${this.ev}`;
     set('params', this.rec ? `● ${new Date(performance.now() - this.rec.at).toISOString().slice(14, 19)}` : `${{ photo: 'Photo', burst: 'Burst', timer: 'Interval', video: 'Video' }[this.shoot]}  ${ex}`);
     const si = this.shoot === 'video' ? 'video' : 'photo'; if ($.shootI.dataset.k !== this.shoot) { $.shootI.dataset.k = this.shoot; $.shootI.innerHTML = icons[si] + (this.shoot === 'burst' ? '<small>3</small>' : this.shoot === 'timer' ? '<small>5s</small>' : ''); }

@@ -81,7 +81,7 @@ const batteryRow = () => row('Battery drain', slider('Battery drain', 0, 10, 0.2
 const windRow = () => row('Wind', segmented([[0, 'None'], [3, 'Light'], [6, 'Fresh'], [9.5, 'Strong']], () => settings.wind, (v) => { settings.wind = v; saveSettings(); }));
 const controls = (fpv: boolean) => {
   const m2 = settings.stickMode === 2, k = (a: string, b: string) => h('div.kv', null, h('span', null, a), h('kbd', null, b));
-  return h('div.keys', null, k(m2 ? 'Up / down, turn' : 'Forward / back, turn', 'W S  A D'), k(m2 ? 'Forward / back, sideways' : 'Up / down, sideways', 'Arrow keys'), k(fpv ? 'Take off' : 'Take off / land', 'T'), fpv && k('Flip or roll', 'Shift + arrows'), fpv ? k('Assisted / Acro', 'F') : k('Return to home', 'H'), !fpv && k('Camera down / up', 'Q  E'), !fpv && k('Slow / Normal / Sport', '1  2  3'), k('First / third person', 'V'), k('Photo or record', 'Space'), k('Instant replay', 'P'), k('Pause', 'Esc'), k('Restart', 'R'));
+  return h('div.keys', null, k(m2 ? 'Up / down, turn' : 'Forward / back, turn', 'W S  A D'), k(m2 ? 'Forward / back, sideways' : 'Up / down, sideways', 'Arrow keys'), k('Unlock the motors', 'Hold S D + ↓ ←'), k(fpv ? 'Take off' : 'Take off / land', 'T'), fpv && k('Flip or roll', 'Shift + arrows'), fpv ? k('Assisted / Acro', 'F') : k('Return to home', 'H'), !fpv && k('Camera down / up', 'Q  E'), !fpv && k('Slow / Normal / Sport', '1  2  3'), k('First / second / third person', 'V'), k('Look at the controller', 'L'), k('Photo or record', 'Space'), k('Instant replay', 'P'), k('Pause', 'Esc'), k('Restart', 'R'));
 };
 
 export function settingsPanel(nav: Nav, inFlight: boolean, close: () => void, tab = 'Safety') {

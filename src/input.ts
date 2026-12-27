@@ -6,10 +6,10 @@ import { settings } from './store';
 
 const fpv = () => craftOf(settings.craft).kind === 'fpv';
 
-export type Action = 'takeoff' | 'rth' | 'view' | 'shutter' | 'V' | 'N' | 'S' | 'acro' | 'gimbal' | 'pause' | 'mapsize' | 'restart' | 'replay' | `flip-${Flip}`;
-const KEYS: Record<string, Action> = { KeyT: 'takeoff', KeyH: 'rth', KeyV: 'view', Space: 'shutter', Digit1: 'V', Digit2: 'N', Digit3: 'S', KeyF: 'acro', KeyC: 'gimbal', Escape: 'pause', KeyM: 'mapsize', KeyR: 'restart', KeyP: 'replay' };
+export type Action = 'takeoff' | 'rth' | 'view' | 'shutter' | 'V' | 'N' | 'S' | 'acro' | 'gimbal' | 'pause' | 'mapsize' | 'restart' | 'replay' | 'look' | `flip-${Flip}`;
+const KEYS: Record<string, Action> = { KeyT: 'takeoff', KeyH: 'rth', KeyV: 'view', Space: 'shutter', Digit1: 'V', Digit2: 'N', Digit3: 'S', KeyF: 'acro', KeyC: 'gimbal', Escape: 'pause', KeyM: 'mapsize', KeyR: 'restart', KeyP: 'replay', KeyL: 'look' };
 const FLIPS: Record<string, Action> = { ArrowUp: 'flip-front', ArrowDown: 'flip-back', ArrowLeft: 'flip-left', ArrowRight: 'flip-right' };
-const PAD: Record<number, Action> = { 0: 'takeoff', 1: 'rth', 2: 'shutter', 3: 'view', 9: 'pause', 11: 'gimbal', 12: 'flip-front', 13: 'flip-back', 14: 'flip-left', 15: 'flip-right' };
+const PAD: Record<number, Action> = { 0: 'takeoff', 1: 'rth', 2: 'shutter', 3: 'view', 9: 'pause', 10: 'look', 11: 'gimbal', 12: 'flip-front', 13: 'flip-back', 14: 'flip-left', 15: 'flip-right' };
 const FLIGHT = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'KeyQ', 'KeyE', 'Space'];
 
 export class Input {
@@ -19,6 +19,8 @@ export class Input {
   private ramp = [0, 0, 0, 0];
   private pad: boolean[] = [];
   gimbal = 0;
+  /** Both sticks as they are held, whichever mode is chosen. x right, y up. */
+  held = [{ x: 0, y: 0 }, { x: 0, y: 0 }];
   onAction: (a: Action) => void = () => {};
   /** Flight keys are ignored while a menu is open. */
   enabled = false;
@@ -56,7 +58,7 @@ export class Input {
   }
 
   read(dt: number): Sticks {
-    if (!this.enabled) { this.gimbal = 0; return { throttle: 0, yaw: 0, pitch: 0, roll: 0 }; }
+    if (!this.enabled) { this.gimbal = 0; this.held = [{ x: 0, y: 0 }, { x: 0, y: 0 }]; return { throttle: 0, yaw: 0, pitch: 0, roll: 0 }; }
     const k = (a: string, b: string) => (this.keys.has(a) ? 1 : 0) - (this.keys.has(b) ? 1 : 0);
     const want = [k('KeyD', 'KeyA'), k('KeyW', 'KeyS'), k('ArrowRight', 'ArrowLeft'), k('ArrowUp', 'ArrowDown')];
     want.forEach((w, i) => { const d = w - this.ramp[i], s = dt * (w ? 3.5 : 7); this.ramp[i] += Math.max(-s, Math.min(s, d)); });
@@ -69,6 +71,7 @@ export class Input {
       for (const [b, a] of Object.entries(PAD)) { const on = !!g.buttons[+b]?.pressed; if (on && !this.pad[+b]) this.onAction(a); this.pad[+b] = on; }
     }
     const [lx, ly, rx, ry] = [this.touch[0].x, this.touch[0].y, this.touch[1].x, this.touch[1].y].map((v, i) => Math.max(-1, Math.min(1, v + this.ramp[i] * soft + axes[i])));
+    this.held = [{ x: lx, y: ly }, { x: rx, y: ry }];
     return settings.stickMode === 2 ? { yaw: lx, throttle: ly, roll: rx, pitch: ry } : { yaw: lx, pitch: ly, roll: rx, throttle: ry };
   }
 }

@@ -33,7 +33,8 @@ npm run build:single   # one HTML file in dist-single/ that opens offline
 - **Optional training:** off by default. Turn it on before a flight for tasks and tips about obstacles.
 - **Strikes:** break a rule and you have 6 seconds to fix it. Staying too long, or breaking the same rule three times, costs a strike. Three strikes and you restart.
 - **Game over:** crashing, landing in water, running out of battery in the air, or hitting a person. When the battery runs out the motors stop and the drone falls, and the game over screen shows the last moment you could still have flown home.
-- **Views:** first person (drone camera) or third person.
+- **Views:** first person (the drone's camera), second person (what the pilot sees, look down for the controller in your hands) or third person.
+- **Motor lock:** hold both sticks down and inwards (left stick to the bottom right, right stick to the bottom left) for a second to unlock the motors before you take off.
 - **Phones:** works held either way up. Small windows get their own layout. To turn the picture sideways on an upright phone, switch on Turn sideways under Settings, Display.
 - **Dark mode:** light, dark or the same as your device.
 
@@ -50,11 +51,13 @@ npm run build:single   # one HTML file in dist-single/ that opens offline
 |---|---|---|
 | Up, down, turn | W S A D | Left stick |
 | Forward, back, sideways | Arrow keys | Right stick |
+| Unlock the motors | Hold S, D, Down and Left | Both sticks down and inwards |
 | Take off or land | T | Bottom button |
 | Return to home | H | Right button |
 | Camera down or up | Q E | Triggers |
 | Slow, Normal, Sport | 1 2 3 | |
-| First or third person | V | Top button |
+| First, second or third person | V | Top button |
+| Look at the controller | L | Press the left stick |
 | Flip or roll (FPV) | Shift + arrow key | D-pad |
 | Assisted or Acro (FPV) | F | |
 | Instant replay | P | |

@@ -127,6 +127,8 @@ export class WorldView {
     room.add(dome, floor); this.scene.environment = g.fromScene(room, 0.02, 1, 3000).texture; this.scene.environmentIntensity = 0.55; g.dispose();
   }
 
+  /** You, seen from outside. Hidden while looking through your eyes. */
+  readonly pilot = new T.Group();
   private mesh(g: T.BufferGeometry | T.BufferGeometry[], m: T.Material, cast = true) {
     const geo = Array.isArray(g) ? mergeGeometries(g.map((q) => (q.index ? q.toNonIndexed() : q)))! : g;
     const o = new T.Mesh(geo, m); o.castShadow = cast; o.receiveShadow = true;
@@ -476,10 +478,11 @@ export class WorldView {
       hairs.setColorAt(i, c.set(locks[k(433, locks.length)])); hip.setColorAt(i, c.set(legsC[k(271, 4)])); for (const s of [0, 1]) { legs.setColorAt(i * 2 + s, c); shoes.setColorAt(i * 2 + s, c.clone().set(k(131, 3) ? 0x222222 : 0xe6e6e6)); }
     });
     // You, the pilot, standing behind the pad with the controller.
-    const y = L.terrain(L.PILOT.x, L.PILOT.z), at = (g: T.BufferGeometry) => g.clone().translate(L.PILOT.x, y, L.PILOT.z), arm = (g: T.BufferGeometry, s: number) => g.clone().rotateX(0.95).rotateY(s * 0.4).translate(s * 0.225, 1.38, 0);
+    const before = this.scene.children.length, y = L.terrain(L.PILOT.x, L.PILOT.z), at = (g: T.BufferGeometry) => g.clone().translate(L.PILOT.x, y, L.PILOT.z), arm = (g: T.BufferGeometry, s: number) => g.clone().rotateX(0.95).rotateY(s * 0.4).translate(s * 0.225, 1.38, 0);
     this.mesh(at(torso), M(0x1f8fc9)); this.mesh(at(merge([head, arm(fore, 1), arm(fore, -1)])), M(0xd9a47a)); this.mesh(at(hair), M(0x3a2718));
     this.mesh([hips, ...[-1, 1].map((s) => leg.clone().translate(s * 0.09, 0.87, 0))].map(at), M(0x2b3546)); this.mesh([-1, 1].map((s) => at(shoe.clone().translate(s * 0.09, 0.87, 0))), M(0xdedede)); this.mesh([1, -1].map((s) => at(arm(sleeve, s))), M(0x1f8fc9));
     this.mesh([new RoundedBoxGeometry(0.27, 0.05, 0.1, 3, 0.02).translate(0, 1.08, -0.46), ...[-1, 1].map((s) => new T.CylinderGeometry(0.006, 0.006, 0.05, 6).translate(s * 0.1, 1.12, -0.46))].map(at), M(0x3a3f46, 0.5)); this.mesh(at(new RoundedBoxGeometry(0.15, 0.008, 0.075, 2, 0.003).rotateX(0.5).translate(0, 1.115, -0.47)), new T.MeshStandardMaterial({ color: 0x0a1018, emissive: 0x2a5a80, emissiveIntensity: 0.6, roughness: 0.1 }));
+    this.pilot.add(...this.scene.children.slice(before)); this.scene.add(this.pilot);
   }
 
   /** Draws the see-through walls for the chosen country's restricted areas. */

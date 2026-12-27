@@ -1,5 +1,6 @@
 import * as T from 'three';
 import * as L from './sim/layout';
+import { PilotView } from './render/pilot';
 import { PowerLog, type PowerReport } from './sim/power';
 import { Atom, type AtomEnv, type FlightMode, type GpsCraft, type Sticks } from './sim/atom';
 import { Fpv, type Flip, type FpvCraft } from './sim/fpv';
@@ -29,6 +30,9 @@ const DEG = Math.PI / 180;
 /** Half of a diagonal lens angle, turned into a vertical one for a 16:9 picture. */
 const lensTan = (deg: number) => Math.tan((deg / 2) * DEG) * (9 / Math.hypot(16, 9));
 const CUTSCENE = 3.2;
+export type Seat = 'first' | 'second' | 'third';
+/** Seconds to hold both sticks down and inwards before the motors unlock. */
+const UNLOCK = 0.9;
 export interface Replay { from: number; to: number; t: number; speed: number; cam: ReplayCam; playing: boolean; loop: boolean; onEnd?: () => void }
 
 export class Game {
@@ -44,7 +48,8 @@ export class Game {
   referee = new Referee();
   violations: Violation[] = [];
   region: Region = region('us');
-  thirdPerson = false; zoom = 1; exposure = 1;
+  /** Through the drone's camera, from behind the drone, or through the eyes of the pilot. */
+  seat: Seat = 'first'; zoom = 1; exposure = 1;
   time = 0; flightTime = 0; travelled = 0;
   running = false; paused = false; over: End | null = null;
   gate = 0; tasks: Task[] = []; tricks = new TrickTracker(); private inFrame = -1; private entry = 0; private inTunnel = -1; private tunnelFrom = 0; private close = 0; private closeAt = -9;
@@ -57,7 +62,7 @@ export class Game {
   /** Set while recording, because a video cannot change size part way through. */
   keepSize = false; private wreckSpin = new T.Quaternion();
   private quality = 1; private pace = 0.016; private settle = 0; private size = [0, 0];
-  private acc = 0; private checkAcc = 0; private spin = 0; private csc = 0; private lowWarned = 0;
+  private acc = 0; private checkAcc = 0; private spin = 0; private lowWarned = 0;
   private seen = new Set<string>(); private chase = new T.Vector3(0, 3, 8); private wreck = 0; private trickCount = 0; private counted = false;
   onTrick: (t: Trick) => void = () => {};
   onLesson: (l: Lesson) => void = () => {};
@@ -105,6 +110,8 @@ export class Game {
   get pos() { return this.isFpv ? this.fpv.pos : this.atom.pos; }
   get vel() { return this.isFpv ? this.fpv.vel : this.atom.vel; }
   get yaw() { return this.isFpv ? this.fpv.heading : this.atom.yaw; }
+  get thirdPerson() { return this.seat === 'third'; }
+  set thirdPerson(v: boolean) { this.seat = v ? 'third' : 'first'; }
   get airborne() { return this.isFpv ? this.fpv.flying : this.atom.airborne; }
   get battery() { return this.isFpv ? this.fpv.battery : this.atom.battery; }
   get agl() { return this.pos.y - Math.max(L.terrain(this.pos.x, this.pos.z), L.isWater(this.pos.x, this.pos.z) ? L.WATER_Y : -99); }
@@ -128,7 +135,7 @@ export class Game {
     this.atom = new Atom(this.isFpv ? undefined : (this.craft as GpsCraft)); this.atom.mode = this.beginner ? 'V' : 'N'; this.atom.free = !this.rulesOn && !this.beginner;
     this.atom.home.set(0, L.terrain(0, 0), 0); this.atom.pos.copy(this.atom.home);
     this.fpv = new Fpv(this.isFpv ? (this.craft as FpvCraft) : undefined); this.fpv.acro = settings.acro; this.fpv.rate = settings.rate; this.tricks = new TrickTracker(); this.inFrame = this.inTunnel = -1; this.close = 0; this.closeAt = -9; this.debris.forEach((d) => (d.mesh.visible = false)); this.fpv.reset(0, L.terrain(0, 0), 0);
-    this.referee = new Referee(); this.violations = []; this.over = null; this.wreck = 0; this.paused = false; this.dead = false; this.power = new PowerLog();
+    this.referee = new Referee(); this.violations = []; this.over = null; this.wreck = 0; this.paused = false; this.armed = false; this.unlock = 0; this.lookDown = false; this.glance.set(0, 0); this.dead = false; this.power = new PowerLog();
     this.zoom = 1; this.flightTime = 0; this.travelled = 0; this.gate = 0; this.lowWarned = 0; this.trickCount = 0; this.counted = false; this.spin = 0; this.acc = 0;
     this.seen.clear(); this.chase.set(0, L.terrain(0, 0) + 2.4, 6);
     const mode = settings.mode; this.run = mode === 'free' ? null : new Run(mode, L.COURSE, () => this.placeStar());
@@ -159,9 +166,26 @@ export class Game {
     t.done = true; this.earn(15); beep(1900, 80, 2, 110); this.onToast(`Done: ${t.label}`);
   }
 
+  /** The motors only start once they are unlocked with both sticks, like on a real drone. unlock goes from 0 to 1. */
+  armed = false; unlock = 0; private rest = 0;
+  arm() {
+    if (this.armed || this.over || this.battery < 6) return;
+    this.armed = true; this.unlock = 0; this.rest = 0; if (!this.isFpv) { this.atom.home.copy(this.pos); this.atom.phase = 'idle'; }
+    beep(1200, 80, 2); this.onToast('Motors unlocked');
+  }
+  private locks(dt: number) {
+    if (this.airborne) { this.rest = 0; return; }
+    if (this.armed) { // on the ground again: an FPV drone gets a moment, so a short touch does not stop it
+      if (this.flightTime > 0 && (this.rest += dt) > (this.isFpv ? 4 : 0)) { this.armed = false; this.onToast('Motors locked'); } return;
+    }
+    const [l, r] = this.input.held, on = l.x > 0.45 && l.y < -0.45 && r.x < -0.45 && r.y < -0.45; if (on && this.unlock === 0 && this.battery < 6) this.onToast('Battery empty. Restart for a fresh one');
+    this.unlock = Math.max(0, Math.min(1, this.unlock + (on ? dt / UNLOCK : -dt * 2))); if (this.unlock >= 1) this.arm();
+  }
+
   // Commands from buttons, keys and sticks
   takeoff() {
     if (this.over || this.airborne) return;
+    if (!this.armed) { this.onToast('Unlock the motors first: pull both sticks down and inwards'); return; }
     if (this.battery < 6) { this.onToast('Battery empty. Restart for a fresh one'); return; }
     if (this.isFpv) this.fpv.launch(); else { if (this.atom.phase === 'ground') this.atom.home.copy(this.atom.pos); this.atom.takeoff(); }
     beep(1200, 80, 2); this.startFlight();
@@ -211,7 +235,7 @@ export class Game {
     if (this.airborne) this.finish('photo'); const crane = L.CRANES[0]; if (!crane) return;
     const top = new T.Vector3(crane.x - 8, L.terrain(crane.x, crane.z) + crane.h * 0.75, crane.z), d = Math.hypot(this.pos.x - crane.x, this.pos.z - crane.z);
     const p = top.clone().project(this.camera);
-    if (!this.thirdPerson && this.airborne && p.z < 1 && Math.abs(p.x) < 0.9 && Math.abs(p.y) < 0.95 && d > 20 && d < 180 && top.clone().sub(this.camera.position).dot(this.camera.getWorldDirection(new T.Vector3())) > 0) this.finish('crane');
+    if (this.seat === 'first' && this.airborne && p.z < 1 && Math.abs(p.x) < 0.9 && Math.abs(p.y) < 0.95 && d > 20 && d < 180 && top.clone().sub(this.camera.position).dot(this.camera.getWorldDirection(new T.Vector3())) > 0) this.finish('crane');
   }
 
   /** The battery is empty in the air. */
@@ -282,15 +306,15 @@ export class Game {
     this.gust.set(Math.sin(t * 0.9) + Math.sin(t * 2.3 + 1) * 0.6, 0, Math.sin(t * 1.1 + 2) + Math.sin(t * 1.9) * 0.6).multiplyScalar(w * 0.22);
     const support = this.colliders.support(p.x, p.y, p.z), water = L.isWater(p.x, p.z), ground = water ? Math.max(support, L.WATER_Y) : support;
 
+    this.locks(dt);
     if (this.dead) this.drop(dt);
     else if (this.isFpv) {
-      if (!this.fpv.flying && this.sticks.throttle > 0.5) this.takeoff();
+      if (!this.fpv.flying && this.armed && this.sticks.throttle > 0.5) this.takeoff();
       this.fpv.step(this.sticks, dt, this.wind.clone().add(this.gust), settings.drain);
       // Past the edge of the training area the signal fades, so the drone is turned back gently.
       const r = Math.hypot(p.x, p.z), edge = this.rulesOn ? 620 : 900; if (r > edge) { this.fpv.vel.x -= (p.x / r) * (r - edge) * dt; this.fpv.vel.z -= (p.z / r) * (r - edge) * dt; }
     } else {
-      const s = this.sticks, corner = Math.abs(s.yaw) > 0.55 && Math.abs(s.roll) > 0.55 && s.throttle < -0.55 && s.pitch < -0.55;
-      if (this.atom.phase === 'ground' && corner) { this.csc += dt; if (this.csc > 0.8) { this.atom.home.copy(p); this.atom.phase = 'idle'; this.csc = 0; beep(1200, 80, 2); this.onToast('Motors started. Push the throttle up to take off'); } } else this.csc = 0;
+      const s = this.sticks;
       const env: AtomEnv = { ground, wind: this.wind, gust: this.gust, maxHeight: this.limits.height, maxDistance: Math.min(this.rulesOn ? 600 : 900, this.limits.distance), rthHeight: Math.min(settings.rth, this.limits.height), drain: settings.drain, sensitivity: settings.sensitivity };
       const before = this.atom.airborne; this.atom.step(s, dt, env); if (!before && this.atom.airborne) this.startFlight();
       if (this.atom.notice) { this.onToast(this.atom.notice); this.atom.notice = ''; }
@@ -379,6 +403,7 @@ export class Game {
   home(dt: number, still: boolean, side: number) {
     this.homeT += dt; this.time += dt; const t = still ? 0 : this.homeT, [y, turn, dip] = ({ valley: [9, 0.35, 0.09], city: [30, 0.1, 0.09], canyon: [15, 0.12, 0.09], island: [17, -0.35, 0.09], peak: [8, 2.9, 0.09] } as const)[settings.map];
     const m = this.model, size = Math.max(0.55, this.craft.size), p = new T.Vector3(0, L.terrain(0, 0) + y + Math.sin(t * 1.1) * 0.02 * size, 0), a = turn + Math.sin(t * 0.11) * 0.42, c = this.camera, upright = side === 0, far = 1.02 * size * (upright ? Math.max(1.1, 0.74 / c.aspect) * (c.aspect > 0.52 ? 1.12 : 1) : 1);
+    this.rig.root.visible = false; this.view.pilot.visible = true;
     m.root.visible = true; m.root.position.copy(p); m.root.quaternion.setFromEuler(new T.Euler(Math.sin(t * 0.9) * 0.03, a + 2.45, Math.sin(t * 0.7) * 0.05, 'YXZ')); if (m.gimbal) m.gimbal.rotation.x = 0; m.spin(1, dt); m.lights.forEach((l) => (l.emissiveIntensity = 2.5));
     L.walkPeople(this.people, this.time); c.position.set(p.x + Math.sin(a) * far, p.y + far * dip * 1.9, p.z + Math.cos(a) * far); c.up.set(0, 1, 0); c.fov = 46;
     const right = new T.Vector3(Math.cos(a), 0, -Math.sin(a)), w = Math.tan((c.fov * DEG) / 2) * c.aspect * far * side; c.lookAt(p.clone().addScaledVector(right, -w).setY(p.y - far * (upright ? (c.aspect > 0.52 ? 0.22 : 0.13) : -0.03))); c.updateProjectionMatrix(); c.updateMatrixWorld();
@@ -408,11 +433,11 @@ export class Game {
       this.strong = settings.wind >= 5.5;
     }
     if (!this.over) this.wreckSpin.identity();
-    const on = this.running && !this.paused && !this.over && !this.dead && (this.airborne || this.atom.phase === 'idle');
+    const on = this.running && !this.paused && !this.over && !this.dead && (this.airborne || this.armed);
     this.spin += ((on ? 1 : 0) - this.spin) * Math.min(1, dt * 6);
-    this.pose(dt); this.showGhost(); this.view.update(this.time, this.pos, this.camera.position, this.run);
+    this.pose(dt); this.showGhost(); this.film(); this.view.update(this.time, this.pos, this.camera.position, this.run);
     if (this.running && !this.paused && (!this.over || this.wreck > 0)) this.tape.add(this.time, (r) => this.keep(r));
-    motors(on ? (this.isFpv && this.airborne ? 0.25 + Math.min(1, this.fpv.thrust / 32) * 1.1 + Math.min(0.2, this.fpv.rates.length() * 0.012) : 0.4 + Math.min(1, this.vel.length() / 20) * 0.6) : 0, this.craft.pitch * (this.isFpv ? 230 : 165), this.thirdPerson ? 4 : 1);
+    motors(on ? (this.isFpv && this.airborne ? 0.25 + Math.min(1, this.fpv.thrust / 32) * 1.1 + Math.min(0.2, this.fpv.rates.length() * 0.012) : 0.4 + Math.min(1, this.vel.length() / 20) * 0.6) : 0, this.craft.pitch * (this.isFpv ? 230 : 165), this.seat === 'second' ? this.pos.distanceTo(this.eyes) * 1.5 : this.thirdPerson ? 4 : 1);
     this.render(); this.adapt(real);
   }
   /** Lowers the picture resolution when the device cannot keep up. */
@@ -479,7 +504,7 @@ export class Game {
       }
       this.track.copy(floor(at)); c.position.copy(this.track); c.up.set(0, 1, 0); c.lookAt(p.x, p.y + 0.05, p.z);
     }
-    c.updateProjectionMatrix(); L.walkPeople(this.people, R.t); this.view.update(R.t, p, c.position, this.run && Object.assign(Object.create(this.run) as Run, { next: a[F.next] })); motors(R.playing ? 0.45 : 0, this.craft.pitch * (this.isFpv ? 230 : 165) * R.speed, 4); this.render();
+    this.rig.root.visible = false; this.view.pilot.visible = c.position.distanceTo(this.eyes) > 0.5; c.updateProjectionMatrix(); L.walkPeople(this.people, R.t); this.view.update(R.t, p, c.position, this.run && Object.assign(Object.create(this.run) as Run, { next: a[F.next] })); motors(R.playing ? 0.45 : 0, this.craft.pitch * (this.isFpv ? 230 : 165) * R.speed, 4); this.render();
   }
   /** Pulls a camera towards the drone until nothing solid is in between. */
   private clear(p: T.Vector3, at: T.Vector3) {
@@ -490,13 +515,13 @@ export class Game {
 
   private pose(dt: number) {
     const p = this.pos, m = this.model, size = Math.max(0.6, this.craft.size);
-    m.root.visible = this.thirdPerson || !!this.over || this.dead;
+    m.root.visible = this.seat !== 'first' || !!this.over || this.dead;
     m.root.position.copy(p).y += this.isFpv ? 0.012 : 0.05 * this.craft.size;
     this.turn(m.root.quaternion); if (this.crashed) m.root.quaternion.multiply(this.wreckSpin);
     if (m.gimbal) m.gimbal.rotation.x = this.atom.gimbal * DEG + this.atom.pitch;
     m.spin(this.spin, dt); m.lights.forEach((l, i) => (l.emissiveIntensity = i > 1 && Math.sin(this.time * 6) < 0 ? 0.1 : 2.5));
 
-    const c = this.camera; let zoom = 1; if (!this.crashed && !this.dead) this.watching = false;
+    const c = this.camera; if (!this.crashed && !this.dead) this.watching = false;
     if (this.crashed || this.dead) { // the crash is shown from outside, circling slowly
       const w = Math.atan2(this.chase.z - p.z, this.chase.x - p.x) + dt * 0.45, far = 1.7 * size; this.chase.set(p.x + Math.cos(w) * far, p.y + 0.55 * size, p.z + Math.sin(w) * far);
       const at = this.clear(p, this.chase); at.y = Math.max(at.y, L.terrain(at.x, at.z) + 0.25, L.isWater(at.x, at.z) ? L.WATER_Y + 0.3 : -99); c.position.lerp(at, (this.dead ? !this.watching : this.wreck > CUTSCENE - 0.05) ? 1 : 1 - Math.exp(-dt * (this.dead && !this.over ? 16 : 9))); c.up.set(0, 1, 0); c.lookAt(p.x, p.y + 0.04, p.z); this.watching = true;
@@ -505,16 +530,53 @@ export class Game {
       if (!this.over) this.chase.lerp(want, 1 - Math.exp(-dt * 10)); const lag = (this.isFpv ? 2.2 : 1.2) * size; if (this.chase.distanceTo(want) > lag) this.chase.copy(want).addScaledVector(this.chase.clone().sub(want).normalize(), lag);
       const floor = L.terrain(this.chase.x, this.chase.z) + 0.25; c.position.copy(this.chase); if (c.position.y < floor) c.position.y = floor;
       c.up.set(0, 1, 0); c.lookAt(p.x + Math.sin(yaw) * 1.5, p.y + 0.12, p.z - Math.cos(yaw) * 1.5);
-    } else if (this.isFpv) {
+    } else if (this.seat === 'second') { this.pilotEyes(dt); }
+    else { this.droneEye(c); }
+    if (this.seat !== 'first' || this.crashed || this.dead) { const far = this.seat === 'second' && !this.watching ? 1 - 0.35 * Math.min(1, Math.max(0, p.distanceTo(this.eyes) - 15) / 90) * (1 - this.down) : 1; c.fov = (2 * Math.atan(0.52 * far * (this.seat === 'second' && c.aspect < 1 ? 1.25 : 1))) / DEG; }
+    this.rig.root.visible = this.seat === 'second' && !this.watching; this.view.pilot.visible = !this.rig.root.visible; c.updateProjectionMatrix();
+  }
+  /** Puts a camera where the drone's own camera is. */
+  private droneEye(c: T.PerspectiveCamera) {
+    const p = this.pos; let zoom = this.zoom; c.up.set(0, 1, 0);
+    if (this.isFpv) {
       c.quaternion.copy(this.fpv.q).multiply(new T.Quaternion().setFromAxisAngle(new T.Vector3(1, 0, 0), settings.camTilt * DEG));
       c.position.set(0, 0.06, -0.085).applyQuaternion(this.fpv.q).add(p); zoom = 0.5;
     } else {
       // The gimbal hangs under the nose and stays level.
       c.position.set(p.x + Math.sin(this.yaw) * 0.12, p.y + 0.055, p.z - Math.cos(this.yaw) * 0.12);
-      c.rotation.set(this.atom.gimbal * DEG, -this.yaw, 0, 'YXZ'); zoom = this.zoom;
+      c.rotation.set(this.atom.gimbal * DEG, -this.yaw, 0, 'YXZ');
     }
-    const tan = (lensTan(this.isFpv ? 79.4 : this.craft.lens) / zoom) * Math.max(1, (16 / 9) / c.aspect);
-    c.fov = (2 * Math.atan(this.thirdPerson || this.crashed || this.dead ? 0.52 : tan)) / DEG; c.updateProjectionMatrix();
+    c.fov = (2 * Math.atan((lensTan(this.isFpv ? 79.4 : this.craft.lens) / zoom) * Math.max(1, (16 / 9) / c.aspect))) / DEG;
+  }
+
+  // Second person: you stand at the pad and watch the drone. Look down and there is the controller in your hands.
+  private rig = new PilotView();
+  lookDown = false;
+  /** How far you look away from the drone by dragging, in radians: x to the right, y up. */
+  private glance = new T.Vector2(); private held = false; private away = 0;
+  private body = 0; private head = new T.Vector2(); private down = 0; private reel = 0;
+  get eyes() { return new T.Vector3(L.PILOT.x, L.terrain(L.PILOT.x, L.PILOT.z) + 1.66, L.PILOT.z); }
+  /** Drag to look around. Ending a look far down stays on the controller, anything else goes back to the drone. */
+  look(dx: number, dy: number) { this.held = true; this.away = 0; this.glance.x = Math.max(-2.6, Math.min(2.6, this.glance.x + dx)); this.glance.y = Math.max(-1.6, Math.min(1.6, this.glance.y + dy)); }
+  lookEnd() { if (!this.held) return; this.held = false; const at = this.head.y; if (!this.lookDown && at < -0.6) this.setLook(true); else if (this.lookDown && at > -0.45) this.setLook(false); }
+  setLook(down: boolean) { this.lookDown = down; this.away = 9; }
+  private pilotEyes(dt: number) {
+    const c = this.camera, e = this.eyes, d = this.pos.clone().sub(e), flat = Math.hypot(d.x, d.z), wrap = (v: number) => Math.atan2(Math.sin(v), Math.cos(v)), first = !this.rig.root.visible, ease = (k: number) => (first ? 1 : 1 - Math.exp(-dt * k));
+    const yaw = flat > 0.6 ? Math.atan2(d.x, -d.z) : this.body; this.body += wrap(yaw - this.body) * ease(4);
+    if (!this.held && (this.away += dt) > 1.2) this.glance.multiplyScalar(1 - ease(5));
+    this.down += ((this.lookDown ? 1 : 0) - this.down) * ease(9);
+    const up = Math.atan2(d.y, Math.max(0.4, flat)), wantX = wrap(yaw - this.body) * (1 - this.down) + this.glance.x, wantY = Math.max(-1.35, Math.min(1.45, up * (1 - this.down) - 0.86 * this.down + this.glance.y));
+    this.head.x += (wantX - this.head.x) * ease(this.held ? 30 : 12); this.head.y += (wantY - this.head.y) * ease(this.held ? 30 : 12);
+    c.position.copy(e); c.rotation.set(this.head.y, -(this.body + this.head.x), 0, 'YXZ');
+    this.rig.root.position.copy(e); this.rig.root.rotation.y = -this.body; this.rig.move(this.input.held[0], this.input.held[1], this.armed);
+  }
+  /** Draws the drone's picture on the phone, only while you can see it and not for every frame. */
+  private film() {
+    const r = this.rig; if (r.root.parent !== this.view.scene) this.view.scene.add(r.root);
+    if (!r.root.visible || this.head.y > -0.12 || this.reel++ % 3) return;
+    const m = this.model.root, was = m.visible; this.droneEye(r.lens); r.lens.updateProjectionMatrix(); m.visible = false; r.root.visible = false; this.view.pilot.visible = true;
+    const shadows = this.renderer.shadowMap.autoUpdate; this.renderer.shadowMap.autoUpdate = false; this.renderer.setRenderTarget(r.feed); this.renderer.render(this.view.scene, r.lens); this.renderer.setRenderTarget(null); this.renderer.shadowMap.autoUpdate = shadows;
+    m.visible = was; r.root.visible = true; this.view.pilot.visible = false;
   }
   resize(w: number, h: number) {
     if (w < 2 || h < 2) return;
