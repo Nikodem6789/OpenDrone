@@ -18,9 +18,13 @@ export interface Lesson { x: number; z: number; r: number; title: string; text: 
 export type Road = [number, number, number, number, number];
 export interface Person { x: number; z: number; ax: number; az: number; bx: number; bz: number; speed: number; phase: number; crowd: boolean; tint: number; heading: number }
 export interface Look {
-  horizon: number; zenith: number; clouds: number; stars: number;
+  horizon: number; zenith: number; stars: number;
+  /** Clouds: how many on the whole sky, height of their flat bottoms, size and how tall they grow in metres. low adds a layer around the slopes, outside a hole. */
+  clouds: { count: number; base: number; size: number; tall: number; /** How dark their shadows are. */ shade?: number; /** Light from the sky on the clouds. */ dim?: number; low?: { count: number; base: number; size: number; hole: number } };
+  /** Distance in metres at which the haze gets thick. */
+  haze: number;
   sun: number; sunPower: number; sunDir: [number, number, number]; ambient: [number, number, number];
-  fog: [number, number, number]; floor: number; water: number; grass: boolean;
+  floor: number; water: number; grass: boolean;
 }
 export interface MapDef {
   id: MapId; name: string; blurb: string; look: Look; sea: boolean;
@@ -42,8 +46,8 @@ export interface MapDef {
 }
 const none = { sea: false, lake: null, gates: [], poles: [], cranes: [], masts: [], pylons: [], turbines: [], frames: [], tunnels: [], arches: [], spires: [], blocks: [], gaps: [], roads: [], cars: [], lessons: [], buildings: () => [], people: () => {} };
 const DAY: Look = {
-  horizon: 0x8cadc7, zenith: 0x17408f, clouds: 1, stars: 0, sun: 0xfff0d8, sunPower: 3.7, sunDir: [0.55, 0.62, 0.4], ambient: [0xcfe4ff, 0x5b6640, 0.75],
-  fog: [0xc3d5e2, 350, 1250], floor: 0x4d5f38, water: 0x1f5566, grass: true,
+  horizon: 0x8cadc7, zenith: 0x17408f, clouds: { count: 88, base: 330, size: 150, tall: 1 }, haze: 2500, stars: 0, sun: 0xfff0d8, sunPower: 3.7, sunDir: [0.55, 0.62, 0.4], ambient: [0xcfe4ff, 0x5b6640, 0.75],
+  floor: 0x4d5f38, water: 0x1f5566, grass: true,
 };
 
 // ---- Training Valley -------------------------------------------------------
@@ -57,6 +61,10 @@ const vLake = { x: -330, z: 90, rx: 110, rz: 80 };
 const level = (q: Zone, pad: number, x: number, z: number) => q.shape === 'rect'
   ? 1 - smooth(0, pad, Math.max(Math.abs(x - q.x) - q.hw, Math.abs(z - q.z) - q.hd))
   : 1 - smooth(q.r * 0.75, q.r + pad, Math.hypot(x - q.x, z - q.z));
+/** Woods on the hills around a map: thick patches with clearings between them. */
+const woods = (add: (x: number, z: number, kind: Tree['kind'], size?: number) => void, r: () => number, n: number, from: number, to: number, pines: number) => {
+  for (let i = 0; i < n; i++) { const a = r() * 6.283, q = Math.sqrt(from * from + r() * (to * to - from * from)), x = Math.cos(a) * q, z = Math.sin(a) * q, k = noise(x / 130 + 31, z / 130) * 0.7 + noise(x / 37, z / 37 + 9) * 0.3; if (k > 0.47) add(x, z, r() < pines + (k > 0.62 ? 0.25 : -0.15) ? 'pine' : 'leaf', 0.85 + r() * 0.5); }
+};
 const dip = (l: { x: number; z: number; rx: number; rz: number }, h: number, x: number, z: number) => {
   const d = Math.hypot((x - l.x) / l.rx, (z - l.z) / l.rz); return h * smooth(0.95, 1.5, d) - 7 * (1 - smooth(0.7, 1.04, d));
 };
@@ -100,6 +108,7 @@ const valley: MapDef = {
     for (let i = 0; i < 260; i++) { const a = r() * 6.283, q = Math.sqrt(r()) * 62; put(-118 + Math.cos(a) * q * 1.2, 150 + Math.sin(a) * q * 0.7); }
     for (let i = 0; i < 260; i++) put(-200 + r() * 400, -420 + r() * 150);
     for (let i = 0; i < 620; i++) { const x = (r() - 0.5) * 1300, z = (r() - 0.5) * 1300; if (noise(x / 80, z / 80) > 0.45) put(x, z); }
+    woods(add, r, 3200, 480, 1090, 0.62);
   },
   people(walk, r) {
     for (let i = 0; i < 12; i++) { const a = -190 + r() * 390; walk(a, 95 + (r() - 0.5) * 3, a + 30 + r() * 40, 95 + (r() - 0.5) * 3); }
@@ -117,7 +126,7 @@ const bridgeGap = (x: number, z: number, y: number): Gap => ({ x, z, a: 0, y0: y
 const BRIDGES: [number, number, number][] = [[60, -170, 20], [-60, -290, 17], [0, -350, 26], [-120, -170, 24], [120, -350, 19]];
 const city: MapDef = {
   ...none, id: 'city', name: 'Dusk City', blurb: 'Towers, footbridges and neon to weave through', lake: river,
-  look: { horizon: 0xe08a62, zenith: 0x1b1f55, clouds: 0.75, stars: 0.35, sun: 0xffa877, sunPower: 2.1, sunDir: [-0.62, 0.42, 0.66], ambient: [0x9aa6e6, 0x5a4a56, 1.25], fog: [0x9a6f7c, 260, 1050], floor: 0x3a3440, water: 0x243a5c, grass: true },
+  look: { horizon: 0xe08a62, zenith: 0x1b1f55, clouds: { count: 80, base: 390, size: 175, tall: 0.8, shade: 0.4, dim: 0.5 }, haze: 1700, stars: 0.35, sun: 0xffa877, sunPower: 2.1, sunDir: [-0.62, 0.42, 0.66], ambient: [0x9aa6e6, 0x5a4a56, 1.25], floor: 0x3a3440, water: 0x243a5c, grass: true },
   zones: [{ id: 'town', name: 'City centre', shape: 'rect', x: 0, z: -262, hw: 245, hd: 185 }, { id: 'event', name: 'Street party', ...CIRCLE(0, -226, 30) }, { id: 'restricted', name: 'Government building', ...CIRCLE(210, -110, 42) }, { id: 'emergency', name: 'Emergency scene', ...CIRCLE(-190, 40, 45) }],
   height: (x, z) => dip(river, hillsAround(x, z, Math.hypot(x, z)), x, z),
   course: [[0, 5, -30], [0, 9, -85], [0, 13, -145], [8, 15, -192], [60, 17, -200], [112, 19, -204], [120, 21, -260], [114, 20, -314], [60, 18, -320], [0, 16, -320], [-56, 14, -314], [-60, 14, -262], [-112, 13, -256], [-120, 12, -200], [-120, 9, -140], [-116, 7, -72], [-58, 5, -42], [-14, 4, -14]],
@@ -136,7 +145,7 @@ const city: MapDef = {
     for (const x of COLS) for (const z of ROWS) { const h = plaza(x, z) ? 0 : 38 + r() ** 1.6 * 80, color = walls[Math.floor(r() * walls.length)]; if (h) out.push({ x, z, w: 34.2, d: 36 + r() * 6, h, roof: 0, color }); }
     return out;
   },
-  trees(add, r) { for (let i = 0; i < 230; i++) add((r() - 0.5) * 520, -40 + r() * 165, 'leaf', 0.75); for (let i = 0; i < 260; i++) { const a = r() * 6.283, q = 300 + r() * 380; add(Math.cos(a) * q, Math.sin(a) * q + 60, r() > 0.6 ? 'pine' : 'leaf'); } },
+  trees(add, r) { for (let i = 0; i < 230; i++) add((r() - 0.5) * 520, -40 + r() * 165, 'leaf', 0.75); for (let i = 0; i < 260; i++) { const a = r() * 6.283, q = 300 + r() * 380; add(Math.cos(a) * q, Math.sin(a) * q + 60, r() > 0.6 ? 'pine' : 'leaf'); } woods(add, r, 2200, 540, 1080, 0.4); },
   people(walk, r) {
     for (let i = 0; i < 50; i++) { const x = [-120, -60, 0, 60, 120][i % 5] + (r() > 0.5 ? 8 : -8), z = -400 + r() * 300; walk(x, z, x, z + 25 + r() * 25); }
     for (let i = 0; i < 12; i++) { const x = -220 + r() * 400; walk(x, 70 + (r() - 0.5) * 3, x + 40, 70 + (r() - 0.5) * 3); }
@@ -153,7 +162,7 @@ const cSpires: Spire[] = [{ x: -34, z: -8, r: 3.4, h: 24, kind: 'rock' }, { x: 3
 const canyon: MapDef = {
   ...none, id: 'canyon', name: 'Red Canyon', blurb: 'Race the bends and dive under stone arches',
   bend: canyonX,
-  look: { horizon: 0xe9b98a, zenith: 0x2a66b8, clouds: 0.35, stars: 0, sun: 0xffdcae, sunPower: 4.1, sunDir: [0.45, 0.68, 0.32], ambient: [0xd9e2ff, 0xa86a48, 0.95], fog: [0xe2b894, 330, 1300], floor: 0xa5633f, water: 0x2f6f6a, grass: false },
+  look: { horizon: 0xe9b98a, zenith: 0x2a66b8, clouds: { count: 34, base: 430, size: 120, tall: 0.8 }, haze: 2300, stars: 0, sun: 0xffdcae, sunPower: 4.1, sunDir: [0.45, 0.68, 0.32], ambient: [0xd9e2ff, 0xa86a48, 0.95], floor: 0xa5633f, water: 0x2f6f6a, grass: false },
   zones: [{ id: 'park', name: 'Canyon national park', ...CIRCLE(canyonX(-420), -440, 90) }, { id: 'emergency', name: 'Emergency scene', ...CIRCLE(canyonX(235), 235, 40) }],
   height(x, z) {
     const d = Math.abs(x - canyonX(z)), w = 23 + 34 * Math.exp(-((z / 62) ** 2)) + 16 * Math.exp(-(((z - 235) / 40) ** 2)), t = smooth(w, w + 13, d), r = Math.hypot(x, z);
@@ -172,7 +181,7 @@ const iArches: Arch[] = [{ x: 205, z: -150, a: 0.9, span: 13, h: 17, r: 2.8 }, {
 const boat = (x: number, z: number, color: number): Block[] => [{ x, z, y: 0, w: 4, d: 11, h: 2, color, label: 'a boat' }, { x, z: z + 1, y: 2, w: 2.8, d: 4, h: 1.8, color: 0xf2f2ee, label: 'a boat' }];
 const island: MapDef = {
   ...none, id: 'island', name: 'Coral Island', blurb: 'Beaches, a volcano, sea arches and a lighthouse', sea: true,
-  look: { horizon: 0xa9dbe8, zenith: 0x1463b5, clouds: 0.8, stars: 0, sun: 0xfff3da, sunPower: 4, sunDir: [0.4, 0.75, 0.45], ambient: [0xd4f1ff, 0x8a9a62, 0.9], fog: [0xbfe3ec, 420, 1400], floor: 0x2b9aa8, water: 0x128a9c, grass: true },
+  look: { horizon: 0xa9dbe8, zenith: 0x1463b5, clouds: { count: 80, base: 300, size: 138, tall: 1.35 }, haze: 3000, stars: 0, sun: 0xfff3da, sunPower: 4, sunDir: [0.4, 0.75, 0.45], ambient: [0xd4f1ff, 0x8a9a62, 0.9], floor: 0x2b9aa8, water: 0x128a9c, grass: true },
   zones: [{ id: 'park', name: 'Turtle reserve', ...CIRCLE(165, 40, 55) }, { id: 'event', name: 'Beach party', ...CIRCLE(-40, 145, 32) }, { id: 'emergency', name: 'Rescue scene', ...CIRCLE(-165, -10, 38) }],
   height(x, z) {
     const r = Math.hypot(x, z), e = r / (222 + 90 * (fbm(x / 130 + 3, z / 130 + 8) - 0.5)), v = Math.hypot(x + 70, z + 118);
@@ -197,7 +206,7 @@ const peakAt = (x: number, z: number) => {
 const pArches: Arch[] = [{ x: -30, z: -196, a: 0, span: 13, h: 17, r: 2.6 }, { x: 26, z: -352, a: 0, span: 13, h: 16, r: 2.6 }];
 const peak: MapDef = {
   ...none, id: 'peak', name: 'Frost Peak', blurb: 'Start on the summit and dive down the slope',
-  look: { horizon: 0xc4d8ea, zenith: 0x1c4f9e, clouds: 0.9, stars: 0, sun: 0xfff5e6, sunPower: 4.6, sunDir: [0.5, 0.55, 0.5], ambient: [0xe2edff, 0xc4d2e6, 1.5], fog: [0xd5e2ee, 300, 1300], floor: 0xdfe8f0, water: 0x5a8aa5, grass: false },
+  look: { horizon: 0xc4d8ea, zenith: 0x1c4f9e, clouds: { count: 72, base: 370, size: 150, tall: 0.9, low: { count: 26, base: 62, size: 70, hole: 620 } }, haze: 2700, stars: 0, sun: 0xfff5e6, sunPower: 4.4, sunDir: [0.62, 0.42, 0.42], ambient: [0xc4dcff, 0xa9bfde, 1.05], floor: 0xdfe8f0, water: 0x5a8aa5, grass: false },
   zones: pz,
   height: (x, z) => { const k = level(pz[1], 40, x, z); return k ? peakAt(x, z) * (1 - k) + peakAt(pz[1].x, pz[1].z) * k : peakAt(x, z); },
   course: [[0, 5, -30], [24, 7, -66], [-22, 7, -108], [18, 7, -150], [-30, 7, -196], [16, 7, -238], [-24, 7, -280], [6, 8, -318], [26, 7, -352], [-14, 7, -392], [20, 7, -432], [0, 7, -474]],
@@ -206,7 +215,7 @@ const peak: MapDef = {
   roads: [[-60, -560, 80, -560, 7]], cars: [[-20, -558, 0xb23a35], [40, -562, 0x3a6fb2]],
   lessons: [{ x: 0, z: -60, r: 40, title: 'Flying downhill', text: 'Height on screen is measured from where you took off, so it goes negative on the way down. Judge your clearance by eye.' }, { x: -160, z: -70, r: 70, title: 'Wind turbines ahead', text: 'Blade tips move fast and the air behind them is rough. Keep well clear of the whole circle.' }],
   buildings() { const r = rng(6), out: Building[] = []; for (const x of [-48, -24, 2, 28, 54, 76]) for (const z of [-580, -541]) out.push({ x, z, w: 11 + r() * 3, d: 10 + r() * 2, h: 5.5 + r() * 3, roof: 5, color: [0x8a5a3a, 0xa87850, 0x6d4a34][Math.floor(r() * 3)] }); return out; },
-  trees(add, r) { for (let i = 0; i < 900; i++) { const a = r() * 6.283, q = 90 + Math.sqrt(r()) * 520; const x = Math.cos(a) * q, z = Math.sin(a) * q; if (noise(x / 60, z / 60) > 0.4) add(x, z, 'pine', 1.1); } },
+  trees(add, r) { for (let i = 0; i < 900; i++) { const a = r() * 6.283, q = 90 + Math.sqrt(r()) * 520; const x = Math.cos(a) * q, z = Math.sin(a) * q; if (noise(x / 60, z / 60) > 0.4) add(x, z, 'pine', 1.1); } woods(add, r, 1700, 430, 1050, 1); },
   people(walk, r) { for (let i = 0; i < 12; i++) { const x = -50 + r() * 90; walk(x, -555 + (r() - 0.5) * 2, x + 24, -555); } },
 };
 

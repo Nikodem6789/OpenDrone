@@ -1,3 +1,5 @@
+import { DETAIL, LEVELS, type Level } from '../quality';
+import { device, forgetLimit, limited, pickLevel } from '../device';
 import { REGIONS, SIGHT_RANGE, region, type Region, type RegionId } from '../sim/rules';
 import { mapDef, MAPS } from '../sim/maps';
 import { CRAFTS, PAINTS, craftOf, topSpeed } from '../sim/craft';
@@ -84,15 +86,25 @@ const controls = (fpv: boolean) => {
   return h('div.keys', null, k(m2 ? 'Up / down, turn' : 'Forward / back, turn', 'W S  A D'), k(m2 ? 'Forward / back, sideways' : 'Up / down, sideways', 'Arrow keys'), k('Unlock the motors', 'Hold S D + ↓ ←'), k(fpv ? 'Take off' : 'Take off / land', 'T'), fpv && k('Flip or roll', 'Shift + arrows'), fpv ? k('Assisted / Acro', 'F') : k('Return to home', 'H'), !fpv && k('Camera down / up', 'Q  E'), !fpv && k('Slow / Normal / Sport', '1  2  3'), k('First / second / third person', 'V'), k('Look at the controller', 'L'), k('Photo or record', 'Space'), k('Instant replay', 'P'), k('Pause', 'Esc'), k('Restart', 'R'));
 };
 
+/** Picture quality: what was found, what Auto chose, and a way to choose yourself. */
+function graphicsPage(save: (f: () => void) => void): (Node | false)[] {
+  const { device: d, guess: g } = device(), auto = DETAIL[pickLevel('auto')], note = h('p.fine'), now = h('p');
+  const say = () => {
+    const on = settings.graphics === 'auto'; now.replaceChildren(h('b', null, g.gpu), [d.cores && `${d.cores} processor cores`, d.memory && `${d.memory} GB memory or more`].filter(Boolean).map((t) => `, ${t}`).join(''));
+    note.textContent = on ? `Auto picked ${auto.name}. ${limited() ? 'An earlier flight was choppy at a higher level, so it stays here. ' : ''}While you fly it also lowers the resolution when frames take too long, and raises it again when there is room.` : `${DETAIL[settings.graphics as Level].blurb}. The level loads with your next flight.`;
+  }; say();
+  return [h('h4', null, 'Your device'), now, row('Quality', segmented([['auto', 'Auto'], ...LEVELS.map((l) => [l, DETAIL[l].name])] as ['auto' | Level, string][], () => settings.graphics, (v) => { if (v === 'auto') forgetLimit(); save(() => (settings.graphics = v)); say(); })), note, row('Frames per second', toggle('Frames per second', () => settings.fps, (v) => save(() => (settings.fps = v))), 'Shows the speed of the picture while you fly')];
+}
 export function settingsPanel(nav: Nav, inFlight: boolean, close: () => void, tab = 'Safety') {
   const save = (f: () => void) => { f(); saveSettings(); nav.changed(); }, u = () => distUnit(), m = (v: number) => `${dist(v)} ${u()}`, s = settings;
-  const sw = (label: string, k: 'beginner' | 'training' | 'unbreakable' | 'imperial' | 'tips' | 'sideways' | 'grid' | 'sound' | 'sticks' | 'shadows', note?: string) => row(label, toggle(label, () => s[k], (v) => save(() => (s[k] = v))), note);
+  const sw = (label: string, k: 'beginner' | 'training' | 'unbreakable' | 'imperial' | 'tips' | 'sideways' | 'grid' | 'sound' | 'sticks' | 'fps', note?: string) => row(label, toggle(label, () => s[k], (v) => save(() => (s[k] = v))), note);
   const num = (label: string, k: 'rth' | 'maxHeight' | 'maxDistance' | 'gimbalSpeed' | 'sensitivity', a: number, b: number, st: number, show: (v: number) => string, note?: string) => row(label, slider(label, a, b, st, () => s[k], (v) => save(() => (s[k] = v)), show), note);
   const pages: Record<string, () => (Node | false)[]> = {
     Safety: () => [h('h4', null, 'Flight'), sw('Beginner Mode', 'beginner', '30 m radius, 30 m height, Video Mode only'), h('h4', null, 'Return to Home'), num('Return height', 'rth', 20, 120, 5, m, 'Set this above the tallest obstacle'), h('h4', null, 'Virtual fence'), num('Max height', 'maxHeight', 20, 200, 5, m), num('Max distance', 'maxDistance', 50, 600, 10, m), h('h4', null, 'General'), sw('Imperial units', 'imperial'), sw('Flight safety tips', 'tips')],
     Control: () => [row('Stick mode', segmented([[2, 'Mode 2'], [1, 'Mode 1']], () => s.stickMode, (v) => save(() => (s.stickMode = v as 1 | 2))), 'Mode 2: height on the left stick. Mode 1: height on the right.'), num('Stick sensitivity', 'sensitivity', 0.5, 1.5, 0.05, (v) => `${Math.round(v * 100)}%`), num('Gimbal speed', 'gimbalSpeed', 10, 90, 5, (v) => `${v}°/s`), sw('On-screen sticks', 'sticks'), h('h4', null, 'Keyboard'), controls(craftOf(s.craft).kind === 'fpv'), h('p.fine', null, 'A gamepad works too: sticks to fly, triggers for the camera, bottom button to take off or land, right button to return home.')],
     Camera: () => [sw('Grid lines', 'grid')],
-    Simulator: () => [!inFlight && sw('Training', 'training', 'Tasks to complete, and tips about obstacles'), sw('Unbreakable', 'unbreakable', 'Bounce off things instead of crashing. No medals while this is on'), windRow(), batteryRow(), sw('Sound', 'sound'), sw('Shadows', 'shadows', 'Turn off if flying is choppy, then reload the page')],
+    Simulator: () => [!inFlight && sw('Training', 'training', 'Tasks to complete, and tips about obstacles'), sw('Unbreakable', 'unbreakable', 'Bounce off things instead of crashing. No medals while this is on'), windRow(), batteryRow(), sw('Sound', 'sound')],
+    Graphics: () => graphicsPage(save),
     Display: () => [row('Theme', segmented([['auto', 'Auto'], ['light', 'Light'], ['dark', 'Dark']] as [Theme, string][], () => s.theme, (v) => save(() => (s.theme = v))), 'Auto follows your device'), sw('Turn sideways', 'sideways', 'On an upright phone, turn the screen on its side for a wider view')],
     About: () => [h('p', null, 'OpenDrone is an unofficial simulator with its own design. It is not made or approved by Potensic or DJI, and their names belong to them.'), h('p', null, 'Weights, flight times and top speeds of the Potensic and DJI drones come from the makers. Speeds in the slower modes are partly estimates, and so is all handling. The Freestyle, Racer and Tiny Whoop are generic drones.')],
   };

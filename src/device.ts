@@ -1,0 +1,41 @@
+// Looks at the device once, runs a short speed test if its name says nothing, and remembers what it could handle.
+import { LEVELS, guess, type Device, type Guess, type Level } from './quality';
+import { load, save } from './store';
+
+interface Known { gpu: string; test: number; /** The highest level that stayed smooth, once a flight has shown it. */ limit: Level | ''; /** 1 once a long smooth flight has shown that a guess was too careful. */ lift: number }
+const known = load<Known>('opendrone.device', { gpu: '', test: -1, limit: '', lift: 0 });
+
+/** Draws the same heavy picture a few times on a small hidden canvas and returns a strength from 0 to 100. */
+function speedTest(gl: WebGL2RenderingContext): number {
+  const make = (type: number, src: string) => { const s = gl.createShader(type)!; gl.shaderSource(s, src); gl.compileShader(s); return s; }, p = gl.createProgram()!;
+  gl.attachShader(p, make(gl.VERTEX_SHADER, '#version 300 es\nvoid main(){ vec2 p=vec2(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.); gl_Position=vec4(p,0.,1.); }'));
+  gl.attachShader(p, make(gl.FRAGMENT_SHADER, '#version 300 es\nprecision highp float; out vec4 c; uniform float k; void main(){ vec3 v=vec3(gl_FragCoord.xy*.01,k); for(int i=0;i<48;i++) v=fract(v.yzx*v.zxy*1.31+v*1.07+vec3(.13,.37,.71)); c=vec4(v,1.); }'));
+  gl.linkProgram(p); if (!gl.getProgramParameter(p, gl.LINK_STATUS)) return -1; gl.useProgram(p); gl.viewport(0, 0, 512, 512); const k = gl.getUniformLocation(p, 'k'), px = new Uint8Array(4);
+  const run = (n: number) => { const t = performance.now(); for (let i = 0; i < n; i++) { gl.uniform1f(k, i * 0.1); gl.drawArrays(gl.TRIANGLES, 0, 3); } gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); return performance.now() - t; };
+  run(2); let n = 4, ms = run(n); while (ms < 14 && n < 2000) { n *= 2; ms = run(n); } ms = Math.min(ms, run(n)); // keep doubling until the clock can measure it
+  const billions = (n * 512 * 512 * 48 * 12) / ms / 1e6; // rough sums per second, in billions
+  return Math.max(4, Math.min(90, 15 * Math.log2(billions / 70)));
+}
+
+function look(): { device: Device; guess: Guess } {
+  const c = document.createElement('canvas'); c.width = c.height = 512; const gl = c.getContext('webgl2', { powerPreference: 'high-performance' }), nav = navigator as Navigator & { deviceMemory?: number }; let gpu = '';
+  if (gl) { const e = gl.getExtension('WEBGL_debug_renderer_info'); gpu = String((e && gl.getParameter(e.UNMASKED_RENDERER_WEBGL)) || gl.getParameter(gl.RENDERER) || ''); }
+  const d: Device = { gpu, cores: nav.hardwareConcurrency || 0, memory: nav.deviceMemory ?? 0, touch: matchMedia('(pointer: coarse)').matches, side: Math.min(screen.width, screen.height) }; let g = guess(d);
+  if (known.gpu !== gpu) { known.gpu = gpu; known.test = -1; known.limit = ''; known.lift = 0; }
+  if (!g.sure && gl) { if (known.test < 0) { try { known.test = Math.round(speedTest(gl)); } catch { known.test = -1; } } g = guess(d, known.test < 0 ? undefined : known.test); }
+  save('opendrone.device', known); gl?.getExtension('WEBGL_lose_context')?.loseContext(); return { device: d, guess: g };
+}
+let seen: ReturnType<typeof look> | null = null;
+export const device = () => (seen ??= look());
+
+/** The level to draw at. Auto uses the guess, but never more than what stayed smooth in earlier flights. */
+export function pickLevel(want: 'auto' | Level): Level {
+  if (want !== 'auto') return want; const { device: d, guess: q } = device(), top = d.touch ? 2 : 3, g = LEVELS[Math.max(LEVELS.indexOf(q.level), Math.min(top, LEVELS.indexOf(q.level) + known.lift))]; return known.limit && LEVELS.indexOf(known.limit) < LEVELS.indexOf(g) ? known.limit : g;
+}
+/** A flight at a higher level was not smooth. */
+export function rememberLimit(l: Level) { known.limit = l; save('opendrone.device', known); }
+/** Lets Auto try the first guess again. */
+export function forgetLimit() { known.limit = ''; known.lift = 0; save('opendrone.device', known); }
+export const limited = () => !!known.limit;
+/** The picture stayed smooth for a long time and the chip's name was no help: try one level more next time. */
+export function tryHigher() { if (known.lift || known.limit || device().guess.sure) return; known.lift = 1; save('opendrone.device', known); }

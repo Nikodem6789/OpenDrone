@@ -11,9 +11,13 @@ import { ColliderWorld } from './sim/colliders';
 import { Referee, type Strike } from './sim/referee';
 import { approaching, evaluate, region, type Region, type Violation } from './sim/rules';
 import { WorldView } from './render/world';
+import { look } from './render/look';
 import { craftModel, type DroneModel } from './render/drones';
 import { DAILY_XP, GHOST_SIZE, GHOST_STEP, addXp, bestOf, daily, level, loadGhost, record, saveGhost, type Ghost } from './progress';
 import { F, Tape, type ReplayCam } from './replay';
+import { Stage } from './render/stage';
+import { DETAIL, LEVELS, Pacer, type Detail, type Level } from './quality';
+import { pickLevel, rememberLimit, tryHigher } from './device';
 import { beep, motors, noiseBurst } from './audio';
 import { settings, stats, saveStats } from './store';
 import type { Input } from './input';
@@ -37,7 +41,7 @@ export interface Replay { from: number; to: number; t: number; speed: number; ca
 
 export class Game {
   readonly renderer: T.WebGLRenderer;
-  readonly camera = new T.PerspectiveCamera(45, 16 / 9, 0.05, 3000);
+  readonly camera = new T.PerspectiveCamera(45, 16 / 9, 0.05, 7000);
   buildings: L.Building[] = []; trees: L.Tree[] = []; people: L.Person[] = [];
   colliders!: ColliderWorld; view!: WorldView;
   craft: Craft = craftOf('atom'); atom = new Atom(); fpv = new Fpv();
@@ -61,7 +65,8 @@ export class Game {
   dead = false; private deadFrom = 0; private power = new PowerLog();
   /** Set while recording, because a video cannot change size part way through. */
   keepSize = false; private wreckSpin = new T.Quaternion();
-  private quality = 1; private pace = 0.016; private settle = 0; private size = [0, 0];
+  /** How much is drawn. It is chosen when a map is built, and can drop during a flight. */
+  quality: Level = 'medium'; detail: Detail = DETAIL.medium; readonly pacer = new Pacer(); private stage!: Stage; private size = [0, 0];
   private acc = 0; private checkAcc = 0; private spin = 0; private lowWarned = 0;
   private seen = new Set<string>(); private chase = new T.Vector3(0, 3, 8); private wreck = 0; private trickCount = 0; private counted = false;
   onTrick: (t: Trick) => void = () => {};
@@ -75,9 +80,9 @@ export class Game {
   onSplit: (text: string, ahead: boolean) => void = () => {};
 
   constructor(readonly canvas: HTMLCanvasElement, private input: Input) {
-    this.renderer = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-    this.renderer.toneMapping = T.ACESFilmicToneMapping;
-    this.renderer.shadowMap.enabled = settings.shadows; this.renderer.shadowMap.type = T.PCFShadowMap;
+    this.quality = pickLevel(settings.graphics); this.detail = DETAIL[this.quality]; const smooth = this.detail.samples > 0 && !this.detail.effects;
+    this.renderer = new T.WebGLRenderer({ canvas, antialias: smooth, powerPreference: 'high-performance' }); this.stage = new Stage(this.renderer, smooth);
+    this.renderer.toneMapping = T.ACESFilmicToneMapping; this.renderer.shadowMap.type = T.PCFShadowMap;
     const g = new T.BoxGeometry(0.03, 0.006, 0.05), m = new T.MeshStandardMaterial({ color: 0x24272b, roughness: 0.6 });
     for (let i = 0; i < 12; i++) { const mesh = new T.Mesh(g, m); mesh.castShadow = true; mesh.visible = false; mesh.scale.setScalar(0.5 + (i % 4) * 0.35); this.debris.push({ mesh, v: new T.Vector3() }); }
     this.reset();
@@ -85,19 +90,21 @@ export class Game {
 
   /** Builds the chosen map and drone. Nothing happens if they are already there. */
   private build() {
-    if (this.loaded !== settings.map) {
-      L.loadMap(settings.map); this.loaded = settings.map;
+    if (this.needsLoad()) {
+      this.quality = pickLevel(settings.graphics); this.detail = DETAIL[this.quality]; this.pacer.reset(); this.renderer.shadowMap.enabled = this.detail.shadow > 0; this.resize(this.size[0], this.size[1]);
+      L.loadMap(settings.map); this.loaded = `${settings.map}.${this.quality}`;
       this.buildings = L.makeBuildings(); this.trees = L.makeTrees(); this.people = L.makePeople(); this.colliders = new ColliderWorld(this.buildings, this.trees);
       if (this.view) { for (const o of [this.model?.root, this.ghostModel, ...this.debris.map((d) => d.mesh)]) o?.removeFromParent(); this.view.dispose(); }
-      this.view = new WorldView(this.buildings, this.trees, this.people, settings.shadows, this.renderer);
+      this.view = new WorldView(this.buildings, this.trees, this.people, this.detail, this.renderer);
       for (const d of this.debris) this.view.scene.add(d.mesh);
       this.onMap();
     }
     this.craft = craftOf(settings.craft); const paint = PAINTS[settings.paint]?.level <= level() ? settings.paint : 0, key = `${this.craft.id}.${paint}`;
     if (this.modelKey !== key) { this.model?.root.removeFromParent(); this.model = craftModel(this.craft.id, PAINTS[paint].color); this.modelKey = key; }
-    this.view.scene.add(this.model.root);
+    this.model.root.traverse((o) => (o.userData.moves = true)); this.view.finish(this.model.root); this.view.scene.add(this.model.root);
   }
-  needsLoad() { return this.loaded !== settings.map; }
+  /** True when the chosen map or graphics level is not the one that is built. */
+  needsLoad() { return this.loaded !== `${settings.map}.${pickLevel(settings.graphics)}`; }
 
   /** The wreck is still dropping, before the game over screen. */
   get falling() { return this.wreck > 0.35; }
@@ -407,7 +414,7 @@ export class Game {
     m.root.visible = true; m.root.position.copy(p); m.root.quaternion.setFromEuler(new T.Euler(Math.sin(t * 0.9) * 0.03, a + 2.45, Math.sin(t * 0.7) * 0.05, 'YXZ')); if (m.gimbal) m.gimbal.rotation.x = 0; m.spin(1, dt); m.lights.forEach((l) => (l.emissiveIntensity = 2.5));
     L.walkPeople(this.people, this.time); c.position.set(p.x + Math.sin(a) * far, p.y + far * dip * 1.9, p.z + Math.cos(a) * far); c.up.set(0, 1, 0); c.fov = 46;
     const right = new T.Vector3(Math.cos(a), 0, -Math.sin(a)), w = Math.tan((c.fov * DEG) / 2) * c.aspect * far * side; c.lookAt(p.clone().addScaledVector(right, -w).setY(p.y - far * (upright ? (c.aspect > 0.52 ? 0.22 : 0.13) : -0.03))); c.updateProjectionMatrix(); c.updateMatrixWorld();
-    this.view.update(this.time, p, c.position, null); this.render();
+    this.view.update(this.time, dt, p, c.position, new T.Vector3(3, 0, 1.4), null); this.render();
   }
 
   /** Advance and draw one frame. */
@@ -420,7 +427,7 @@ export class Game {
       if (!this.over) {
         this.acc += dt;
         while (this.acc >= STEP && !this.over) {
-          const from = this.pos.clone(); this.acc -= STEP; this.physics(STEP); this.progress(from);
+          const from = this.pos.clone(); this.was.copy(from); this.turn(this.wasQ); this.wasYaw = this.yaw; this.acc -= STEP; this.physics(STEP); this.progress(from);
           for (let i = 0; i < L.GATES.length && !this.over; i++) {
             const g = L.GATES[i]; if (!through(g, from, this.pos)) continue;
             if (this.isFpv) this.award('Ring gap');
@@ -435,17 +442,22 @@ export class Game {
     if (!this.over) this.wreckSpin.identity();
     const on = this.running && !this.paused && !this.over && !this.dead && (this.airborne || this.armed);
     this.spin += ((on ? 1 : 0) - this.spin) * Math.min(1, dt * 6);
-    this.pose(dt); this.showGhost(); this.film(); this.view.update(this.time, this.pos, this.camera.position, this.run);
+    this.between(); this.pose(dt); this.showGhost(); this.film(); this.view.update(this.time, dt, this.at, this.camera.position, this.wind, this.run); this.spot();
     if (this.running && !this.paused && (!this.over || this.wreck > 0)) this.tape.add(this.time, (r) => this.keep(r));
     motors(on ? (this.isFpv && this.airborne ? 0.25 + Math.min(1, this.fpv.thrust / 32) * 1.1 + Math.min(0.2, this.fpv.rates.length() * 0.012) : 0.4 + Math.min(1, this.vel.length() / 20) * 0.6) : 0, this.craft.pitch * (this.isFpv ? 230 : 165), this.seat === 'second' ? this.pos.distanceTo(this.eyes) * 1.5 : this.thirdPerson ? 4 : 1);
     this.render(); this.adapt(real);
   }
-  /** Lowers the picture resolution when the device cannot keep up. */
+  /** Follows how long frames take: first the resolution goes down, then the level. Both come back when there is room. */
   private adapt(real: number) {
-    if (real > 0.25 || this.keepSize) return;
-    this.pace += (real - this.pace) * 0.03; this.settle += real;
-    if (this.settle < 3 || this.pace < 0.028 || this.quality <= 0.5) return;
-    this.quality = Math.max(0.5, this.quality * 0.8); this.settle = 0; this.resize(this.size[0], this.size[1]);
+    if (this.keepSize) return; const auto = settings.graphics === 'auto', i = LEVELS.indexOf(this.quality);
+    if (this.pacer.add(real)) this.resize(this.size[0], this.size[1]);
+    if (auto && this.pacer.calm > 50) tryHigher();
+    if (auto && this.pacer.sink && i > 0) { const next = LEVELS[i - 1]; rememberLimit(next); this.view.lighten(DETAIL[next]); this.detail = { ...DETAIL[next], shadow: this.detail.shadow, world: this.detail.world }; this.quality = next; this.pacer.reset(0.85); this.resize(this.size[0], this.size[1]); }
+  }
+  /** On devices without sharp shadows a soft spot shows where the drone is above the ground. */
+  private spot() {
+    const b = this.view.blob; b.visible = !this.detail.shadow && this.model.root.visible && !this.replay; if (!b.visible) return;
+    const p = this.at, y = Math.max(this.colliders.support(p.x, p.y, p.z), L.isWater(p.x, p.z) ? L.WATER_Y : -99), h = Math.max(0, p.y - y), w = 0.36 * this.craft.size + h * 0.05; b.position.set(p.x - look.sunWay.value.x * h * 0.9, 0, p.z - look.sunWay.value.z * h * 0.9); b.position.y = Math.max(y, L.terrain(b.position.x, b.position.z)) + 0.03; b.scale.set(w, 1, w); (b.material as T.MeshBasicMaterial).opacity = Math.max(0, 0.75 - h * 0.05);
   }
   /** The broken drone and its bits drop to the ground. */
   private fall(dt: number) {
@@ -504,20 +516,26 @@ export class Game {
       }
       this.track.copy(floor(at)); c.position.copy(this.track); c.up.set(0, 1, 0); c.lookAt(p.x, p.y + 0.05, p.z);
     }
-    this.rig.root.visible = false; this.view.pilot.visible = c.position.distanceTo(this.eyes) > 0.5; c.updateProjectionMatrix(); L.walkPeople(this.people, R.t); this.view.update(R.t, p, c.position, this.run && Object.assign(Object.create(this.run) as Run, { next: a[F.next] })); motors(R.playing ? 0.45 : 0, this.craft.pitch * (this.isFpv ? 230 : 165) * R.speed, 4); this.render();
+    this.rig.root.visible = false; this.view.pilot.visible = c.position.distanceTo(this.eyes) > 0.5; c.updateProjectionMatrix(); L.walkPeople(this.people, R.t); this.view.update(R.t, dt * R.speed, p, c.position, this.wind, this.run && Object.assign(Object.create(this.run) as Run, { next: a[F.next] })); motors(R.playing ? 0.45 : 0, this.craft.pitch * (this.isFpv ? 230 : 165) * R.speed, 4); this.render();
   }
   /** Pulls a camera towards the drone until nothing solid is in between. */
   private clear(p: T.Vector3, at: T.Vector3) {
     const out = p.clone(); for (let i = 1; i <= 12; i++) { const q = p.clone().lerp(at, i / 12); if (i > 3 && (this.colliders.hit([q.x, q.y, q.z], 0.22, -99) || q.y < L.terrain(q.x, q.z) + 0.15)) break; out.copy(q); } return out;
   }
 
-  render() { this.renderer.toneMappingExposure = 0.62 * this.exposure; this.renderer.render(this.view.scene, this.camera); }
+  render() { this.renderer.toneMappingExposure = 0.62 * this.exposure; this.stage.render(this.view.scene, this.camera, this.detail); }
 
+  /** Where the drone is drawn. Physics runs in fixed steps, so the picture shows a point between the last two and never stutters. */
+  private at = new T.Vector3(); private atQ = new T.Quaternion(); private atYaw = 0; private was = new T.Vector3(); private wasQ = new T.Quaternion(); private wasYaw = 0;
+  private between() {
+    this.at.copy(this.pos); this.turn(this.atQ); this.atYaw = this.yaw; if (this.over || !this.running || this.was.distanceToSquared(this.pos) > 4) return; const k = Math.min(1, this.acc / STEP), d = this.yaw - this.wasYaw;
+    this.at.lerpVectors(this.was, this.pos, k); this.atQ.copy(this.wasQ).slerp(this.turn(new T.Quaternion()), k); this.atYaw = this.wasYaw + Math.atan2(Math.sin(d), Math.cos(d)) * k;
+  }
   private pose(dt: number) {
-    const p = this.pos, m = this.model, size = Math.max(0.6, this.craft.size);
+    const p = this.at, m = this.model, size = Math.max(0.6, this.craft.size);
     m.root.visible = this.seat !== 'first' || !!this.over || this.dead;
     m.root.position.copy(p).y += this.isFpv ? 0.012 : 0.05 * this.craft.size;
-    this.turn(m.root.quaternion); if (this.crashed) m.root.quaternion.multiply(this.wreckSpin);
+    m.root.quaternion.copy(this.atQ); if (this.crashed) m.root.quaternion.multiply(this.wreckSpin);
     if (m.gimbal) m.gimbal.rotation.x = this.atom.gimbal * DEG + this.atom.pitch;
     m.spin(this.spin, dt); m.lights.forEach((l, i) => (l.emissiveIntensity = i > 1 && Math.sin(this.time * 6) < 0 ? 0.1 : 2.5));
 
@@ -526,7 +544,7 @@ export class Game {
       const w = Math.atan2(this.chase.z - p.z, this.chase.x - p.x) + dt * 0.45, far = 1.7 * size; this.chase.set(p.x + Math.cos(w) * far, p.y + 0.55 * size, p.z + Math.sin(w) * far);
       const at = this.clear(p, this.chase); at.y = Math.max(at.y, L.terrain(at.x, at.z) + 0.25, L.isWater(at.x, at.z) ? L.WATER_Y + 0.3 : -99); c.position.lerp(at, (this.dead ? !this.watching : this.wreck > CUTSCENE - 0.05) ? 1 : 1 - Math.exp(-dt * (this.dead && !this.over ? 16 : 9))); c.up.set(0, 1, 0); c.lookAt(p.x, p.y + 0.04, p.z); this.watching = true;
     } else if (this.thirdPerson) {
-      const back = 1.35 * size, yaw = this.yaw, want = new T.Vector3(p.x - Math.sin(yaw) * back, p.y + 0.45 * size, p.z + Math.cos(yaw) * back);
+      const back = 1.35 * size, yaw = this.atYaw, want = new T.Vector3(p.x - Math.sin(yaw) * back, p.y + 0.45 * size, p.z + Math.cos(yaw) * back);
       if (!this.over) this.chase.lerp(want, 1 - Math.exp(-dt * 10)); const lag = (this.isFpv ? 2.2 : 1.2) * size; if (this.chase.distanceTo(want) > lag) this.chase.copy(want).addScaledVector(this.chase.clone().sub(want).normalize(), lag);
       const floor = L.terrain(this.chase.x, this.chase.z) + 0.25; c.position.copy(this.chase); if (c.position.y < floor) c.position.y = floor;
       c.up.set(0, 1, 0); c.lookAt(p.x + Math.sin(yaw) * 1.5, p.y + 0.12, p.z - Math.cos(yaw) * 1.5);
@@ -537,14 +555,14 @@ export class Game {
   }
   /** Puts a camera where the drone's own camera is. */
   private droneEye(c: T.PerspectiveCamera) {
-    const p = this.pos; let zoom = this.zoom; c.up.set(0, 1, 0);
+    const p = this.at; let zoom = this.zoom; c.up.set(0, 1, 0);
     if (this.isFpv) {
-      c.quaternion.copy(this.fpv.q).multiply(new T.Quaternion().setFromAxisAngle(new T.Vector3(1, 0, 0), settings.camTilt * DEG));
-      c.position.set(0, 0.06, -0.085).applyQuaternion(this.fpv.q).add(p); zoom = 0.5;
+      c.quaternion.copy(this.atQ).multiply(new T.Quaternion().setFromAxisAngle(new T.Vector3(1, 0, 0), settings.camTilt * DEG));
+      c.position.set(0, 0.06, -0.085).applyQuaternion(this.atQ).add(p); zoom = 0.5;
     } else {
       // The gimbal hangs under the nose and stays level.
-      c.position.set(p.x + Math.sin(this.yaw) * 0.12, p.y + 0.055, p.z - Math.cos(this.yaw) * 0.12);
-      c.rotation.set(this.atom.gimbal * DEG, -this.yaw, 0, 'YXZ');
+      c.position.set(p.x + Math.sin(this.atYaw) * 0.12, p.y + 0.055, p.z - Math.cos(this.atYaw) * 0.12);
+      c.rotation.set(this.atom.gimbal * DEG, -this.atYaw, 0, 'YXZ');
     }
     c.fov = (2 * Math.atan((lensTan(this.isFpv ? 79.4 : this.craft.lens) / zoom) * Math.max(1, (16 / 9) / c.aspect))) / DEG;
   }
@@ -561,7 +579,7 @@ export class Game {
   lookEnd() { if (!this.held) return; this.held = false; const at = this.head.y; if (!this.lookDown && at < -0.6) this.setLook(true); else if (this.lookDown && at > -0.45) this.setLook(false); }
   setLook(down: boolean) { this.lookDown = down; this.away = 9; }
   private pilotEyes(dt: number) {
-    const c = this.camera, e = this.eyes, d = this.pos.clone().sub(e), flat = Math.hypot(d.x, d.z), wrap = (v: number) => Math.atan2(Math.sin(v), Math.cos(v)), first = !this.rig.root.visible, ease = (k: number) => (first ? 1 : 1 - Math.exp(-dt * k));
+    const c = this.camera, e = this.eyes, d = this.at.clone().sub(e), flat = Math.hypot(d.x, d.z), wrap = (v: number) => Math.atan2(Math.sin(v), Math.cos(v)), first = !this.rig.root.visible, ease = (k: number) => (first ? 1 : 1 - Math.exp(-dt * k));
     const yaw = flat > 0.6 ? Math.atan2(d.x, -d.z) : this.body; this.body += wrap(yaw - this.body) * ease(4);
     if (!this.held && (this.away += dt) > 1.2) this.glance.multiplyScalar(1 - ease(5));
     this.down += ((this.lookDown ? 1 : 0) - this.down) * ease(9);
@@ -581,7 +599,7 @@ export class Game {
   resize(w: number, h: number) {
     if (w < 2 || h < 2) return;
     this.size = [w, h];
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2) * this.quality); this.renderer.setSize(w, h, false);
+    const ratio = Math.min(Math.min(devicePixelRatio, this.detail.ratio), Math.sqrt(this.detail.pixels / (w * h))) * (this.keepSize ? 1 : this.pacer.scale); this.renderer.setPixelRatio(ratio); this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
     if (this.running) this.render(); // resizing blanks the picture, so redraw before it is shown
   }

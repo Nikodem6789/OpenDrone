@@ -2,6 +2,7 @@ import type { RegionId } from './sim/rules';
 import type { CraftId } from './sim/craft';
 import type { MapId } from './sim/maps';
 import type { Mode } from './sim/run';
+import type { Level } from './quality';
 
 /** auto follows the device. */
 export type Theme = 'auto' | 'light' | 'dark';
@@ -9,14 +10,14 @@ export interface Settings {
   region: RegionId | null; craft: CraftId; map: MapId; mode: Mode; paint: number; unbreakable: boolean; replay: number; acro: boolean; rate: number; camTilt: number; training: boolean; rules: boolean;
   beginner: boolean; rth: number; maxHeight: number; maxDistance: number;
   imperial: boolean; tips: boolean; wind: number; stickMode: 1 | 2; sensitivity: number;
-  gimbalSpeed: number; grid: boolean; sound: boolean; drain: number; sticks: boolean; shadows: boolean; theme: Theme; sideways: boolean;
+  gimbalSpeed: number; grid: boolean; sound: boolean; drain: number; sticks: boolean; /** auto follows the device. */ graphics: 'auto' | Level; fps: boolean; theme: Theme; sideways: boolean;
 }
 export interface Stats { flights: number; seconds: number; metres: number; crashes: number; clean: number; tricks: number; best: number; xp: number; daily: string; dailies: number }
 
 const touch = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches;
 const defaults: Settings = {
   region: null, craft: 'atom', map: 'valley', mode: 'free', paint: 0, unbreakable: false, replay: 10, acro: false, rate: 600, camTilt: 20, training: false, rules: true, beginner: false, rth: 60, maxHeight: 120, maxDistance: 500,
-  imperial: false, tips: true, wind: 3, stickMode: 2, sensitivity: 1, gimbalSpeed: 40, grid: false, sound: true, drain: 1, sticks: touch, shadows: true, theme: 'auto', sideways: false,
+  imperial: false, tips: true, wind: 3, stickMode: 2, sensitivity: 1, gimbalSpeed: 40, grid: false, sound: true, drain: 1, sticks: touch, graphics: 'auto', fps: false, theme: 'auto', sideways: false,
 };
 export function load<T extends object>(key: string, base: T): T {
   try { return { ...base, ...JSON.parse(localStorage.getItem(key) ?? '{}') }; } catch { return { ...base }; }

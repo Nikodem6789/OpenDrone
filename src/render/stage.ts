@@ -1,0 +1,62 @@
+// Puts the picture on the screen. Strong devices get glow around bright things and soft shade in corners, others draw straight to the screen.
+import * as T from 'three';
+import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
+import type { Detail } from '../quality';
+
+const VERT = 'varying vec2 at; void main() { at = uv; gl_Position = vec4(position.xy, 0., 1.); }';
+const pass = (fragmentShader: string, uniforms: Record<string, { value: unknown }>, more: T.ShaderMaterialParameters = {}) => new FullScreenQuad(new T.ShaderMaterial({ vertexShader: VERT, fragmentShader, uniforms, depthTest: false, depthWrite: false, ...more }));
+const LEVELS = 5;
+
+export class Stage {
+  private main: T.WebGLRenderTarget | null = null; private glow: T.WebGLRenderTarget[] = []; private dark: T.WebGLRenderTarget | null = null;
+  private size = new T.Vector2(); private made = '';
+  private down = pass(`varying vec2 at; uniform sampler2D map; uniform vec2 px; uniform float first;
+    vec3 g(vec2 o) { vec3 c = texture2D(map, at + o * px).rgb; return first > .5 ? c / (1. + max(c.r, max(c.g, c.b)) * .25) : c; }
+    void main() { vec3 c = g(vec2(0.)) * .125 + (g(vec2(-2., -2.)) + g(vec2(2., -2.)) + g(vec2(-2., 2.)) + g(vec2(2., 2.))) * .03125 + (g(vec2(0., -2.)) + g(vec2(0., 2.)) + g(vec2(-2., 0.)) + g(vec2(2., 0.))) * .0625
+      + (g(vec2(-1., -1.)) + g(vec2(1., -1.)) + g(vec2(-1., 1.)) + g(vec2(1., 1.))) * .125; gl_FragColor = vec4(min(c, vec3(60.)), 1.); }`, { map: { value: null }, px: { value: new T.Vector2() }, first: { value: 0 } });
+  private up = pass(`varying vec2 at; uniform sampler2D map; uniform vec2 px; vec3 g(float x, float y) { return texture2D(map, at + vec2(x, y) * px).rgb; }
+    void main() { gl_FragColor = vec4((g(0., 0.) * 4. + (g(-1., 0.) + g(1., 0.) + g(0., -1.) + g(0., 1.)) * 2. + g(-1., -1.) + g(1., -1.) + g(-1., 1.) + g(1., 1.)) / 16., .72); }`, { map: { value: null }, px: { value: new T.Vector2() } }, { transparent: true, blending: T.CustomBlending, blendSrc: T.OneFactor, blendDst: T.SrcAlphaFactor, blendEquation: T.AddEquation });
+  // Shade in corners: how much of the room above each spot is taken by things close to it.
+  private shade = pass(`varying vec2 at; uniform sampler2D depth; uniform mat4 back; uniform vec2 px; uniform float tall;
+    vec3 spot(vec2 u) { vec4 p = back * vec4(u * 2. - 1., texture2D(depth, u).r * 2. - 1., 1.); return p.xyz / p.w; }
+    void main() { float z = texture2D(depth, at).r; if (z >= .99999) { gl_FragColor = vec4(1.); return; } vec3 p = spot(at), l = p - spot(at - vec2(px.x, 0.)), r = spot(at + vec2(px.x, 0.)) - p, d = p - spot(at - vec2(0., px.y)), u = spot(at + vec2(0., px.y)) - p;
+      vec3 n = normalize(cross(abs(l.z) < abs(r.z) ? l : r, abs(d.z) < abs(u.z) ? d : u)); float reach = clamp(-p.z * .05, .25, 2.6), size = min(reach * tall / -p.z, .12), a = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))) * 6.2832, o = 0.;
+      for (int i = 0; i < 12; i++) { float q = (float(i) + .5) / 12., w = a + float(i) * 2.399963; vec3 v = spot(at + vec2(cos(w) * px.x / px.y, sin(w)) * size * sqrt(q)) - p; float s = dot(v, v); o += max(0., dot(v, n) - .012 * -p.z * .1 - .01) / (s + .02) * smoothstep(reach * reach * 1.6, 0., s); }
+      gl_FragColor = vec4(vec3(mix(1., max(0., 1. - o * reach * .19), exp(p.z / 170.))), 1.); }`, { depth: { value: null }, back: { value: new T.Matrix4() }, px: { value: new T.Vector2() }, tall: { value: 1 } });
+  private last = pass(`varying vec2 at; uniform sampler2D map, glow, dark; uniform vec2 dpx; uniform float amount, shade, wide;
+    void main() { vec4 t = texture2D(map, at); vec3 c = t.rgb;
+      if (shade > .0) { float a = 0.; for (int y = 0; y < 3; y++) for (int x = 0; x < 3; x++) a += texture2D(dark, at + (vec2(float(x), float(y)) - 1.) * dpx * 1.3).r; c *= mix(1., a / 9., shade); }
+      c = mix(c, texture2D(glow, at).rgb, amount); float l = dot(c, vec3(.2126, .7152, .0722)); c = max(vec3(0.), mix(vec3(l), c, 1.07));
+      vec2 v = (at - .5) * vec2(wide, 1.); c *= 1. - .22 * smoothstep(.45, 1.25, length(v)); gl_FragColor = vec4(c, 1.);
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
+      gl_FragColor.rgb = mix(gl_FragColor.rgb, smoothstep(0., 1., gl_FragColor.rgb), .13) + (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - .5) / 255.; }`, { map: { value: null }, glow: { value: null }, dark: { value: null }, dpx: { value: new T.Vector2() }, amount: { value: 0.07 }, shade: { value: 0 }, wide: { value: 1.7 } });
+
+  /** smooth: the screen itself already smooths edges, which was decided when the page opened. */
+  constructor(private renderer: T.WebGLRenderer, private smooth: boolean) {}
+  /** Whether this device can hold colours brighter than white in a picture, which the glow needs. */
+  get able() { return this.renderer.extensions.has('EXT_color_buffer_float') || this.renderer.extensions.has('EXT_color_buffer_half_float'); }
+
+  private prepare(d: Detail) {
+    const s = this.renderer.getDrawingBufferSize(this.size), key = `${s.x}x${s.y}.${d.samples}.${d.effects}`; if (key === this.made) return; this.free(); this.made = key;
+    const half = { type: T.HalfFloatType, minFilter: T.LinearFilter, magFilter: T.LinearFilter, depthBuffer: false, generateMipmaps: false } as const;
+    this.main = new T.WebGLRenderTarget(s.x, s.y, { ...half, depthBuffer: true, samples: d.samples }); if (d.effects > 1) { this.main.depthTexture = new T.DepthTexture(s.x, s.y, T.UnsignedIntType); this.dark = new T.WebGLRenderTarget(Math.ceil(s.x / 2), Math.ceil(s.y / 2), { minFilter: T.LinearFilter, magFilter: T.LinearFilter, depthBuffer: false }); }
+    if (d.effects) for (let i = 1; i <= LEVELS; i++) this.glow.push(new T.WebGLRenderTarget(Math.max(2, s.x >> i), Math.max(2, s.y >> i), half));
+  }
+  private free() { this.main?.depthTexture?.dispose(); this.main?.dispose(); this.dark?.dispose(); for (const g of this.glow) g.dispose(); this.main = this.dark = null; this.glow = []; this.made = ''; }
+
+  render(scene: T.Scene, camera: T.PerspectiveCamera, d: Detail) {
+    const r = this.renderer; if ((!d.effects && (this.smooth || !d.samples)) || !this.able) { if (this.main) this.free(); r.render(scene, camera); return; }
+    this.prepare(d); const main = this.main!, U = (q: FullScreenQuad) => (q.material as T.ShaderMaterial).uniforms;
+    r.setRenderTarget(main); r.render(scene, camera);
+    const end = U(this.last); end.map.value = main.texture; end.amount.value = 0; end.shade.value = 0; end.wide.value = this.size.x / this.size.y;
+    if (this.dark) { const u = U(this.shade); u.depth.value = main.depthTexture; u.back.value.copy(camera.projectionMatrixInverse); u.px.value.set(1 / this.size.x, 1 / this.size.y); u.tall.value = camera.projectionMatrix.elements[5] / 2; r.setRenderTarget(this.dark); this.shade.render(r); end.dark.value = this.dark.texture; end.dpx.value.set(2 / this.size.x, 2 / this.size.y); end.shade.value = 0.85; }
+    if (this.glow.length) {
+      let from = main.texture, w = this.size.x, h = this.size.y; const a = U(this.down), b = U(this.up);
+      this.glow.forEach((g, i) => { a.map.value = from; a.px.value.set(1 / w, 1 / h); a.first.value = i ? 0 : 1; r.setRenderTarget(g); this.down.render(r); from = g.texture; w = g.width; h = g.height; });
+      const auto = r.autoClear; r.autoClear = false; for (let i = this.glow.length - 1; i > 0; i--) { const g = this.glow[i]; b.map.value = g.texture; b.px.value.set(1 / g.width, 1 / g.height); r.setRenderTarget(this.glow[i - 1]); this.up.render(r); } r.autoClear = auto;
+      end.glow.value = this.glow[0].texture; end.amount.value = 0.075;
+    }
+    r.setRenderTarget(null); this.last.render(r);
+  }
+}
