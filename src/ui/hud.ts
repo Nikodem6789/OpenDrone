@@ -2,6 +2,7 @@ import type { Game } from '../game';
 import type { Input, Action } from '../input';
 import type { FlightMode } from '../sim/atom';
 import { Vector3 } from 'three';
+import { VideoExport } from '../video';
 import { REPLAY_MAX, type ReplayCam } from '../replay';
 import { MAX_STRIKES } from '../sim/referee';
 import { album } from '../album';
@@ -24,7 +25,7 @@ export class Hud {
   private shoot: Shoot = 'photo'; private rec: { m: MediaRecorder; at: number } | null = null; private timer = 0;
   private manual = false; private ev = 0; private iso = 100; private shutter = 500;
   private showAtt = false; private mapState: 'small' | 'big' | 'min' = 'small';
-  private toastT = 0; private lessonT = 0; private trickT = 0; private slow = 0; private coolT = 0; private camera3: ReplayCam = 'chase'; private replaySpeed = 0.5; private saving = false;
+  private toastT = 0; private lessonT = 0; private trickT = 0; private slow = 0; private coolT = 0; private camera3: ReplayCam = 'chase'; private replaySpeed = 0.5; private saving = false; private making: VideoExport | null = null; private asked = 0;
 
   constructor(private game: Game, input: Input, private map: MiniMap, private go: { back(): void; settings(): void; album(): void; full(): void; replay(): void; replayed(): void }) {
     const r = (k: string, e: HTMLElement) => (this.$[k] = e);
@@ -113,7 +114,7 @@ export class Hud {
     const play = h('button.rplay', { 'aria-label': 'Play or pause', onclick: () => { const R = g.replay; if (R && !this.saving) { R.playing = !R.playing; if (R.playing && R.t >= R.to) R.t = R.from; } } });
     const seek = h<'input'>('input', { type: 'range', min: 0, max: 1000, step: 1, value: 0, 'aria-label': 'Position', oninput: () => { const R = g.replay; if (R && !this.saving) { R.playing = false; R.t = R.from + (+seek.value / 1000) * (R.to - R.from); } } });
     const time = h('output'); this.$.rplay = play; this.$.rseek = seek; this.$.rtime = time;
-    const save = h('button.primary', { 'aria-label': 'Save video', title: 'Save video', onclick: () => this.saveReplay() }, icon('download'), h('span', null, 'Save video')); this.$.rsave = save;
+    const save = h('button.primary', { 'aria-label': 'Save video', title: 'Save video', onclick: () => void this.saveReplay() }, icon('download'), h('span', null, 'Save video')); this.$.rsave = save;
     this.$.rbar.replaceChildren(
       h('div.rline', null, play, seek, time, h('button.x', { 'aria-label': 'Close replay', title: 'Close replay', onclick: () => this.closeReplay() }, icon('close'))),
       h('div.rline.ropts', null,
@@ -121,14 +122,32 @@ export class Hud {
         segmented<ReplayCam>([['chase', 'Chase'], ['orbit', 'Circle'], ['ground', 'Ground'], ['flown', 'As flown']], () => this.camera3, (v) => { this.camera3 = v; if (g.replay) g.replay.cam = v; }),
         segmented([[0.25, '¼×'], [0.5, '½×'], [1, '1×']], () => this.replaySpeed, (v) => { this.replaySpeed = v; if (g.replay) g.replay.speed = v; }), save));
   }
-  private saveReplay() {
+  /** Makes the video straight away while the replay stays usable. Saves what is chosen at this moment. */
+  private async saveReplay() {
+    const g = this.game, R = g.replay, b = this.$.rsave; if (!R || this.saving || b.classList.contains('busy')) return;
+    const say = (t: string) => { b.lastChild!.textContent = t; }, ask = ++this.asked, copy = g.copyReplay(), done = () => { b.classList.remove('busy'); say('Save video'); };
+    b.classList.add('busy'); say('Saving 0%');
+    const made = await VideoExport.open(g.canvas, copy.seconds).catch(() => null); if (ask !== this.asked || !g.replay) { made?.cancel(); return; }
+    if (!made) { done(); this.filmReplay(); return; }
+    this.making = made;
+    g.exporter = () => {
+      const last = made.work(copy.draw); say(`Saving ${Math.min(99, Math.floor(made.progress * 100))}%`); if (!last) return made.slow;
+      g.exporter = null;
+      made.finish().then(async (blob) => { if (ask !== this.asked) return; this.making = null; await album.add('video', blob); done(); beep(1100, 100, 2); this.toast('Video saved to Album'); })
+        .catch(() => { if (ask !== this.asked) return; this.making = null; made.cancel(); done(); this.filmReplay(); });
+      return false;
+    };
+  }
+  /** For browsers that cannot make a video directly: record the replay while it plays. */
+  private filmReplay() {
     const g = this.game, R = g.replay; if (!R || this.saving) return;
     R.t = R.from; R.playing = true; this.record(); if (!this.rec) return;
     this.saving = true; this.$.rbar.classList.add('saving'); this.$.rsave.lastChild!.textContent = 'Saving…';
     R.onEnd = () => { this.saving = false; this.$.rbar.classList.remove('saving'); this.$.rsave.lastChild!.textContent = 'Save video'; this.stopRecording(); };
   }
   closeReplay(silent = false) {
-    if (!this.feed.classList.contains('replaying')) return; this.saving = false; this.$.rbar.classList.remove('saving'); this.stopRecording(); this.game.endReplay(); this.feed.classList.remove('replaying'); this.$.rbar.replaceChildren(); if (!silent) this.go.replayed();
+    if (!this.feed.classList.contains('replaying')) return; this.asked++; if (this.making) { this.making.cancel(); this.making = null; this.toast('Video not saved, the replay was closed'); }
+    this.saving = false; this.$.rbar.classList.remove('saving'); this.stopRecording(); this.game.endReplay(); this.feed.classList.remove('replaying'); this.$.rbar.replaceChildren(); if (!silent) this.go.replayed();
   }
 
   homeMenu() {

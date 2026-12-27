@@ -27,14 +27,15 @@ npm run build:single   # one HTML file in dist-single/ that opens offline
 - **Maps:** Training Valley, Dusk City, Red Canyon, Coral Island and Frost Peak.
 - **Daily challenge and levels:** a new challenge every day. Flying and medals earn XP, and levels unlock paint.
 - **No rules or country rules:** fly anywhere, or pick the United States, United Kingdom, European Union, Canada, Australia or Japan. The height limit, no-fly zones, and distances from people and buildings all change.
-- **Instant replay:** watch the last 3 to 60 seconds at any time, also after a crash. Choose the camera and speed, and save it as a video.
+- **Instant replay:** watch the last 3 to 60 seconds at any time, also after a crash. Choose the camera and speed, and save it as a video without playing it again.
 - **Unbreakable:** bounce off things instead of crashing. No medals while it is on.
 - **Battery drain:** a slider from off to 10 times real speed.
 - **Optional training:** off by default. Turn it on before a flight for tasks and tips about obstacles.
 - **Strikes:** break a rule and you have 6 seconds to fix it. Staying too long, or breaking the same rule three times, costs a strike. Three strikes and you restart.
 - **Game over:** crashing, landing in water, running out of battery in the air, or hitting a person. When the battery runs out the motors stop and the drone falls, and the game over screen shows the last moment you could still have flown home.
 - **Views:** first person (drone camera) or third person.
-- **Phones:** works held either way up. Upright phones get the same sideways layout, turned.
+- **Phones:** works held either way up. Small windows get their own layout. To turn the picture sideways on an upright phone, switch on Turn sideways under Settings, Display.
+- **Dark mode:** light, dark or the same as your device.
 
 ## FPV tricks
 

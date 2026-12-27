@@ -8,6 +8,7 @@ import { region } from './sim/rules';
 import { CRAFTS, craftOf, topSpeed } from './sim/craft';
 import { MAPS, mapDef } from './sim/maps';
 import { pictures } from './ui/pictures';
+import { applyTheme, isDark, onDeviceTheme } from './ui/theme';
 import { MODE_INFO, type Mode } from './sim/run';
 import { DAILY_XP, daily, level } from './progress';
 import { h, icon, view } from './ui/dom';
@@ -28,8 +29,12 @@ function start() {
   /** stale: the home screen shows an older choice of drone or map. */
   let flying = false, stale = true;
 
-  /** Hide the browser bars, and turn sideways where the browser allows it. Phones also do this when a flight starts, unless you left full screen yourself. */
+  /** Hide the browser bars, and turn sideways if that setting is on and the browser allows it. Phones also do this when a flight starts, unless you left full screen yourself. */
   let leftFull = false;
+  const rotation = () => {
+    const o = screen.orientation as unknown as { lock?(o: string): Promise<void>; unlock?(): void } | undefined; if (!document.fullscreenElement) return;
+    if (settings.sideways) void o?.lock?.('landscape').catch(() => { /* this device cannot lock its rotation */ }); else o?.unlock?.();
+  };
   const fullscreen = (auto = false) => {
     if (auto && (leftFull || !matchMedia('(pointer: coarse)').matches)) return;
     if (document.fullscreenElement) { if (!auto) void document.exitFullscreen(); return; }
@@ -39,7 +44,7 @@ function start() {
       S.panel('mid', 'Full screen is not available here', [h('p', null, matchMedia('(pointer: coarse)').matches ? 'On an iPhone, open this page in Safari, tap Share, then Add to Home Screen. Opening it from there fills the whole screen.' : 'Open the page in its own browser tab and try again, or press F11.')], () => { if (fly) resume(); });
     };
     if (!document.fullscreenEnabled) { refused(); return; }
-    document.documentElement.requestFullscreen({ navigationUI: 'hide' }).then(() => (screen.orientation as unknown as { lock?(o: string): Promise<void> }).lock?.('landscape').catch(() => { /* this device cannot lock its rotation */ }), refused);
+    document.documentElement.requestFullscreen({ navigationUI: 'hide' }).then(rotation, refused);
   };
   const resume = () => { game.paused = false; input.release(); input.enabled = flying && !game.over; };
   const pause = () => { game.paused = true; input.enabled = false; input.release(); hud.close(); };
@@ -57,7 +62,7 @@ function start() {
     },
     restart() { nav.fly(); },
     home() { flying = false; stale = true; game.running = false; input.enabled = false; hud.leave(); motors(0, 165, 1); app.dataset.screen = 'home'; label(); },
-    changed() { stale = true; label(); hud.sync(); },
+    changed() { stale = true; theme(); arrange(); rotation(); label(); hud.sync(); },
   };
   const hud = new Hud(game, input, map, {
     back: () => { if (game.airborne) { pause(); S.pausePanel(nav, resume, replay); } else nav.home(); },
@@ -89,13 +94,16 @@ function start() {
   const turn = (n: number) => pick(() => { const i = CRAFTS.findIndex((c) => c.id === settings.craft); settings.craft = CRAFTS[(i + n + CRAFTS.length) % CRAFTS.length].id; if (settings.mode === 'tricks' && craftOf(settings.craft).kind !== 'fpv') settings.mode = 'free'; });
   challenge.onclick = () => { const d = daily(); Object.assign(settings, { mode: d.mode, map: d.map, craft: d.craft, unbreakable: false }); saveSettings(); label(); startAudio(); nav.fly(); };
   const fly = () => { startAudio(); if (settings.rules && !settings.region && settings.mode === 'free') S.regionPicker(nav, () => nav.fly()); else nav.fly(); };
+  const themeB = h('button.theme', { onclick: () => { settings.theme = isDark() ? 'light' : 'dark'; saveSettings(); theme(); } });
+  const theme = () => { applyTheme(); const t = isDark() ? 'Light mode' : 'Dark mode'; themeB.replaceChildren(icon(isDark() ? 'sun' : 'moon'), t); themeB.title = t; themeB.setAttribute('aria-label', t); };
+  theme(); onDeviceTheme(theme);
   const fullB = h('button.fullb', { onclick: () => fullscreen() });
-  const fullLabel = () => { const on = !!document.fullscreenElement; fullB.replaceChildren(icon(on ? 'unfull' : 'full'), on ? 'Exit full screen' : 'Full screen'); hud.full(on); };
+  const fullLabel = () => { const on = !!document.fullscreenElement; fullB.replaceChildren(icon(on ? 'unfull' : 'full'), on ? 'Exit full screen' : 'Full screen'); fullB.setAttribute('aria-label', on ? 'Exit full screen' : 'Full screen'); hud.full(on); };
   document.addEventListener('fullscreenchange', () => { leftFull = !document.fullscreenElement; fullLabel(); }); fullLabel();
   // Already opened from the Home Screen as an app: there is nothing left to hide.
   if (matchMedia('(display-mode: standalone)').matches || (navigator as { standalone?: boolean }).standalone) app.classList.add('installed');
   const home = h('main.home', null,
-    h('div.htop', null, h('div.brand', null, icon('logo'), h('h1', null, 'OpenDrone')), h('button', { onclick: () => S.regionPicker(nav) }, icon('globe'), regionL), fullB),
+    h('div.htop', null, h('div.brand', null, icon('logo'), h('h1', null, 'OpenDrone')), h('button', { onclick: () => S.regionPicker(nav) }, icon('globe'), regionL), themeB, fullB),
     challenge,
     h('div.stage', null,
       h('div.hero', null,
@@ -109,11 +117,14 @@ function start() {
   app.dataset.screen = 'home'; label(); void album.list();
 
   const resize = () => game.resize(hud.feed.clientWidth, hud.feed.clientHeight);
-  // An upright phone gets the same sideways layout, turned a quarter turn, so rotation lock is no problem.
+  // The layout follows the shape of the window: tall, compact (a phone on its side) or full.
+  // Below the smallest size a layout fits in, the whole app is drawn smaller instead of overlapping.
+  let tall = false;
   const arrange = () => {
-    const w = innerWidth, t = innerHeight, turned = t > w && w <= 760, [W, H] = turned ? [t, w] : [w, t];
-    view.turned = turned; app.classList.toggle('turned', turned); app.classList.toggle('compact', H <= 500); app.classList.toggle('narrow', W < 720);
-    app.style.width = `${W}px`; app.style.height = `${H}px`; app.style.transform = turned ? `translateX(${w}px) rotate(90deg)` : '';
+    const iw = Math.max(1, innerWidth), ih = Math.max(1, innerHeight), turned = settings.sideways && ih > iw && iw <= 760, [w, t] = turned ? [ih, iw] : [iw, ih]; tall = w < t * 1.05 && w < 1000;
+    const k = Math.min(1, tall ? w / 340 : w / 640, tall ? t / 600 : t / 340), W = w / k, H = t / k;
+    view.turned = turned; app.classList.toggle('turned', turned); app.classList.toggle('tall', tall); app.classList.toggle('compact', !tall && (H <= 580 || W < 1000)); app.classList.toggle('narrow', W < 720);
+    app.style.width = `${W}px`; app.style.height = `${H}px`; app.style.transform = `${turned ? `translateX(${iw}px) rotate(90deg) ` : ''}${k < 1 ? `scale(${k})` : ''}`;
   };
   arrange(); addEventListener('resize', arrange);
   new ResizeObserver(resize).observe(hud.feed);
@@ -124,7 +135,7 @@ function start() {
     if (flying) { game.frame(dt); hud.update(Math.min(dt, 0.1)); }
     // The home screen draws at half speed to save battery, and waits while a panel covers it.
     else if (stale && !S.isOpen()) { if (game.needsLoad()) { stale = false; load(() => { if (!flying) showHome(); }); } else showHome(); }
-    else if (!S.isOpen() && !game.needsLoad() && (rest += dt) > 0.03) { game.home(Math.min(rest, 0.1), still.matches, 0.42); rest = 0; }
+    else if (!S.isOpen() && !game.needsLoad() && (rest += dt) > 0.03) { game.home(Math.min(rest, 0.1), still.matches, tall ? 0 : 0.42); rest = 0; }
     requestAnimationFrame(loop);
   };
   requestAnimationFrame(loop);

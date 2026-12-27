@@ -14,15 +14,19 @@ export function h<K extends keyof HTMLElementTagNameMap = 'div'>(sel: string, pr
   e.append(...(kids.flat().filter((q) => q || q === '') as (Node | string)[]));
   return e as HTMLElementTagNameMap[K];
 }
-/** True while the app is drawn sideways because the phone is upright. */
+/** True while the app is drawn on its side on an upright phone, which is a setting. */
 export const view = { turned: false };
 /** Pointer position inside an element, measured along the element's own edges. */
 export function local(e: PointerEvent, el: HTMLElement) {
   const r = el.getBoundingClientRect();
-  return view.turned ? { x: e.clientY - r.top, y: r.right - e.clientX } : { x: e.clientX - r.left, y: e.clientY - r.top };
+  // In very small windows the whole app is drawn smaller, so convert screen pixels back to the app's own.
+  const k = el.offsetWidth ? (view.turned ? r.height : r.width) / el.offsetWidth : 1;
+  return view.turned ? { x: (e.clientY - r.top) / k, y: (r.right - e.clientX) / k } : { x: (e.clientX - r.left) / k, y: (e.clientY - r.top) / k };
 }
 const I = (body: string, box = 24) => `<svg viewBox="0 0 ${box} ${box}" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
 export const icons = {
+  sun: I('<circle cx="12" cy="12" r="4.200" fill="currentColor"/><path d="M12 2.500v2M12 19.500v2M2.500 12h2M19.500 12h2M5.300 5.300l1.400 1.400M17.300 17.300l1.400 1.400M18.700 5.300l-1.400 1.400M6.700 17.300l-1.400 1.400"/>'),
+  moon: I('<path d="M20 14.500A8.500 8.500 0 019.500 4a8.500 8.500 0 1010.500 10.500z" fill="currentColor"/>'),
   logo: I('<g stroke-width="3"><path d="M14.6 3.4a9 9 0 016 6M20.6 14.6a9 9 0 01-6 6M9.400 20.600a9 9 0 01-6-6M3.400 9.400a9 9 0 016-6"/></g><circle cx="12" cy="12" r="3" fill="currentColor" stroke="none"/>'),
   sliders: I('<path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.6"/><circle cx="8" cy="17" r="2.6"/>'),
   tilt: I('<circle cx="12" cy="12" r="8.500"/><path d="M4.500 15l15-6"/>'),

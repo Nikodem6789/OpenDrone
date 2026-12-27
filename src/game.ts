@@ -378,17 +378,17 @@ export class Game {
   private homeT = 0;
   home(dt: number, still: boolean, side: number) {
     this.homeT += dt; this.time += dt; const t = still ? 0 : this.homeT, [y, turn, dip] = ({ valley: [9, 0.35, 0.09], city: [30, 0.1, 0.09], canyon: [15, 0.12, 0.09], island: [17, -0.35, 0.09], peak: [8, 2.9, 0.09] } as const)[settings.map];
-    const m = this.model, size = Math.max(0.55, this.craft.size), p = new T.Vector3(0, L.terrain(0, 0) + y + Math.sin(t * 1.1) * 0.02 * size, 0), a = turn + Math.sin(t * 0.11) * 0.42, far = 1.02 * size, c = this.camera;
+    const m = this.model, size = Math.max(0.55, this.craft.size), p = new T.Vector3(0, L.terrain(0, 0) + y + Math.sin(t * 1.1) * 0.02 * size, 0), a = turn + Math.sin(t * 0.11) * 0.42, c = this.camera, upright = side === 0, far = 1.02 * size * (upright ? Math.max(1.1, 0.74 / c.aspect) * (c.aspect > 0.52 ? 1.12 : 1) : 1);
     m.root.visible = true; m.root.position.copy(p); m.root.quaternion.setFromEuler(new T.Euler(Math.sin(t * 0.9) * 0.03, a + 2.45, Math.sin(t * 0.7) * 0.05, 'YXZ')); if (m.gimbal) m.gimbal.rotation.x = 0; m.spin(1, dt); m.lights.forEach((l) => (l.emissiveIntensity = 2.5));
     L.walkPeople(this.people, this.time); c.position.set(p.x + Math.sin(a) * far, p.y + far * dip * 1.9, p.z + Math.cos(a) * far); c.up.set(0, 1, 0); c.fov = 46;
-    const right = new T.Vector3(Math.cos(a), 0, -Math.sin(a)), w = Math.tan((c.fov * DEG) / 2) * c.aspect * far * side; c.lookAt(p.clone().addScaledVector(right, -w).setY(p.y + far * 0.03)); c.updateProjectionMatrix(); c.updateMatrixWorld();
+    const right = new T.Vector3(Math.cos(a), 0, -Math.sin(a)), w = Math.tan((c.fov * DEG) / 2) * c.aspect * far * side; c.lookAt(p.clone().addScaledVector(right, -w).setY(p.y - far * (upright ? (c.aspect > 0.52 ? 0.22 : 0.13) : -0.03))); c.updateProjectionMatrix(); c.updateMatrixWorld();
     this.view.update(this.time, p, c.position, null); this.render();
   }
 
   /** Advance and draw one frame. */
   frame(real: number) {
     const dt = Math.min(real, 0.1);
-    if (this.replay) { this.playback(dt); this.adapt(real); return; }
+    if (this.replay) { const busy = this.exporter; if (busy?.()) return; this.playback(dt); if (!busy) this.adapt(real); return; }
     if (this.running && !this.paused) {
       this.time += dt; L.walkPeople(this.people, this.time);
       this.sticks = this.input.read(dt);
@@ -444,7 +444,17 @@ export class Game {
   }
   /** Starts a replay of the last few seconds. The flight waits until endReplay. */
   startReplay(seconds: number, cam: ReplayCam, speed: number) { const to = this.tape.end, from = Math.max(this.tape.start, to - seconds); this.replay = { from, to, t: from, speed, cam, playing: true, loop: true }; this.track.set(1e9, 0, 0); }
-  endReplay() { this.replay = null; this.track.set(1e9, 0, 0); this.debris.forEach((d) => (d.mesh.visible = this.crashed && d.mesh.position.x < 1e5)); }
+  endReplay() { this.replay = null; this.exporter = null; this.track.set(1e9, 0, 0); this.debris.forEach((d) => (d.mesh.visible = this.crashed && d.mesh.position.x < 1e5)); }
+  /** Draws frames of a video being saved, before the picture you see is drawn over them. True to leave that one out. */
+  exporter: (() => boolean) | null = null;
+  /** A second run through the replay, separate from the one on the screen. */
+  copyReplay() {
+    const R = this.replay!, E: Replay = { ...R, t: R.from, playing: true, loop: false, onEnd: undefined }; let track = new T.Vector3(1e9, 0, 0), first = true;
+    return { seconds: (R.to - R.from) / R.speed, draw: (dt: number) => {
+      const r = this.replay, mine = this.track; if (first) { E.t = E.from - dt * E.speed; first = false; }
+      this.replay = E; this.track = track; this.playback(dt); track = this.track; this.replay = r; this.track = mine;
+    } };
+  }
   private watching = false;
   private track = new T.Vector3(1e9, 0, 0);
   private playback(dt: number) {
