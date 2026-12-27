@@ -124,7 +124,7 @@ describe('country rules', () => {
     expect(REGIONS.filter((r) => ids(r.id, { x: p.x, z: p.z }).includes('park')).map((r) => r.id)).toEqual(['us', 'ca']);
   });
   it('gives Australia a 45 m cap near the airfield, but never over the runway', () => {
-    const a = zone('airfield'), edge = { x: a.x, z: a.z - 150 };
+    const a = zone('airfield'), edge = { x: a.x, z: a.z - (a.shape === 'rect' ? a.hd - 10 : 0) };
     expect(ids('au', { ...edge, agl: 30 })).toEqual([]); expect(ids('au', { ...edge, agl: 60 })).toContain('airfield');
     expect(ids('au', { x: a.x, z: a.z, agl: 5 })).toContain('airfield'); expect(ids('uk', { ...edge, agl: 5 })).toContain('airfield');
   });

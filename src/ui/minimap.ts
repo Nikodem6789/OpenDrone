@@ -2,7 +2,10 @@ import { Color } from 'three';
 import * as L from '../sim/layout';
 import { groundColor } from '../render/world';
 import type { Region } from '../sim/rules';
+import { AIRPORT, type Plane } from '../sim/traffic';
 
+/** Outline of a plane seen from above. */
+const PLANE = [[0, -1], [0.15, -0.7], [0.15, -0.25], [1, 0.15], [1, 0.38], [0.15, 0.15], [0.12, 0.62], [0.4, 0.85], [0.4, 1], [0, 0.9], [-0.4, 1], [-0.4, 0.85], [-0.12, 0.62], [-0.15, 0.15], [-1, 0.38], [-1, 0.15], [-0.15, -0.25], [-0.15, -0.7]];
 const S = 0.5, HALF = L.WORLD / 2; // pixels per metre in the base picture
 export class MiniMap {
   private base = document.createElement('canvas');
@@ -21,7 +24,7 @@ export class MiniMap {
     g.putImageData(img, 0, 0); g.setTransform(S, 0, 0, S, n / 2, n / 2);
     g.fillStyle = 'rgba(70,130,70,.55)'; for (const t of trees) { g.beginPath(); g.arc(t.x, t.z, t.r + 1, 0, 7); g.fill(); }
     g.lineCap = 'round'; for (const q of L.ROADS) { g.strokeStyle = '#fff'; g.lineWidth = q[4] + 1; g.beginPath(); g.moveTo(q[0], q[1]); g.lineTo(q[2], q[3]); g.stroke(); }
-    const a = L.zone('airfield'); if (a) { g.strokeStyle = '#7b8088'; g.lineWidth = 18; g.lineCap = 'butt'; g.beginPath(); g.moveTo(a.x - 95, a.z); g.lineTo(a.x + 95, a.z); g.stroke(); }
+    if (L.MAP.id === 'valley') { const a = AIRPORT, q = a.apron; g.fillStyle = '#a4a8ab'; g.fillRect(q.x - q.w / 2, q.z - q.d / 2, q.w, q.d); g.strokeStyle = '#8b9096'; g.lineWidth = 12; g.lineCap = 'butt'; for (const w of a.ways) { g.beginPath(); g.moveTo(w[0], w[1]); g.lineTo(w[2], w[3]); g.stroke(); } g.strokeStyle = '#6f757d'; g.lineWidth = a.wide; g.beginPath(); g.moveTo(a.x0 - 14, a.z); g.lineTo(a.x1 + 14, a.z); g.stroke(); g.strokeStyle = '#fff'; g.lineWidth = 2; g.setLineDash([14, 12]); g.beginPath(); g.moveTo(a.x0 + 20, a.z); g.lineTo(a.x1 - 20, a.z); g.stroke(); g.setLineDash([]); }
     g.fillStyle = '#c9b9a4'; g.strokeStyle = '#96836c'; g.lineWidth = 1; for (const b of buildings) { g.fillRect(b.x - b.w / 2, b.z - b.d / 2, b.w, b.d); g.strokeRect(b.x - b.w / 2, b.z - b.d / 2, b.w, b.d); }
     for (const b of [...L.FRAMES.flatMap(L.frameBlocks).filter((q) => q.w > 2), ...L.TUNNELS.flatMap(L.containers), ...L.MAP.blocks]) { g.fillStyle = b.color === 0xb3b0a8 ? '#8f8d88' : `#${b.color.toString(16).padStart(6, '0')}`; g.fillRect(b.x - b.w / 2, b.z - b.d / 2, b.w, b.d); }
     g.strokeStyle = '#555'; g.lineWidth = 1; g.beginPath(); L.PYLONS.forEach((p, i) => (i ? g.lineTo(p.x, p.z) : g.moveTo(p.x, p.z))); g.stroke();
@@ -38,7 +41,7 @@ export class MiniMap {
       g.fill(); g.stroke();
     }
   }
-  draw(cv: HTMLCanvasElement, d: { x: number; z: number; yaw: number; home: { x: number; z: number }; people: L.Person[]; next: { x: number; z: number } | null; big: boolean }) {
+  draw(cv: HTMLCanvasElement, d: { x: number; z: number; yaw: number; home: { x: number; z: number }; people: L.Person[]; next: { x: number; z: number } | null; big: boolean; planes?: Plane[] }) {
     const w = cv.clientWidth, H = cv.clientHeight, dpr = Math.min(2, devicePixelRatio); if (!w) return;
     if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(H * dpr); }
     const g = cv.getContext('2d')!, k = d.big ? 0.42 : 0.55;
@@ -46,6 +49,7 @@ export class MiniMap {
     const P = (x: number, z: number): [number, number] => [w / 2 + (x - d.x) * k, H / 2 + (z - d.z) * k];
     const [ox, oz] = P(-HALF, -HALF); g.drawImage(this.withZones, ox, oz, L.WORLD * k, L.WORLD * k);
     g.fillStyle = '#3b3f8f'; for (const p of d.people) if (!p.crowd) { const [x, y] = P(p.x, p.z); g.fillRect(x - 1, y - 1, 2, 2); }
+    for (const p of d.planes ?? []) { const [x, y] = P(p.x, p.z), s = p.kind === 'light' ? 6 : 9; if (p.y > 900 || x < -12 || y < -12 || x > w + 12 || y > H + 12) continue; g.save(); g.translate(x, y); g.rotate(p.heading); g.beginPath(); for (const [a, b] of PLANE) g.lineTo(a * s, b * s); g.closePath(); g.lineWidth = 2.5; g.strokeStyle = '#16224f'; g.stroke(); g.fillStyle = '#fff'; g.fill(); g.restore(); }
     const [hx, hy] = P(d.home.x, d.home.z), round = !d.big, edge = (x: number, y: number): [number, number] => { if (!round) return [Math.max(9, Math.min(w - 9, x)), Math.max(9, Math.min(H - 9, y))]; const a = x - w / 2, b = y - H / 2, m = Math.min(1, (w / 2 - 11) / (Math.hypot(a, b) || 1)); return [w / 2 + a * m, H / 2 + b * m]; }, [hX, hY] = edge(hx, hy);
     if (d.next) { const [x, y] = edge(...P(d.next.x, d.next.z)); g.strokeStyle = '#16224f'; g.lineWidth = 5; g.beginPath(); g.arc(x, y, 6, 0, 7); g.stroke(); g.strokeStyle = '#ffc928'; g.lineWidth = 3; g.beginPath(); g.arc(x, y, 6, 0, 7); g.stroke(); }
     const [px, py] = edge(...P(L.PILOT.x, L.PILOT.z + 9)); g.fillStyle = '#fff'; g.beginPath(); g.arc(px, py, 5.5, 0, 7); g.fill(); g.fillStyle = '#2747c7'; g.beginPath(); g.arc(px, py, 4, 0, 7); g.fill();

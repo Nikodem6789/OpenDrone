@@ -316,6 +316,6 @@ export class Hud {
     $.windw.classList.toggle('on', settings.wind >= 5.5);
 
     const home = g.atom.home, d = { x: g.pos.x, z: g.pos.z, yaw: g.yaw, home };
-    if (this.mapState !== 'min') { if (this.showAtt) this.map.attitude(this.$.attC as HTMLCanvasElement, { ...d, ...g.attitude }); else this.map.draw(this.$.mapC as HTMLCanvasElement, { ...d, people: g.people, next: g.target, big: this.mapState === 'big' }); }
+    if (this.mapState !== 'min') { if (this.showAtt) this.map.attitude(this.$.attC as HTMLCanvasElement, { ...d, ...g.attitude }); else this.map.draw(this.$.mapC as HTMLCanvasElement, { ...d, people: g.people, next: g.target, big: this.mapState === 'big', planes: g.view.planes.list }); }
   }
 }

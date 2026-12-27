@@ -2,6 +2,7 @@
 import { fbm, noise, rng, segDist, smooth } from './noise';
 import { mapDef, type Arch, type Block, type Building, type Gate, type MapDef, type Person, type Tree } from './maps';
 import { inZone, type Zone } from './zones';
+import { AIRPORT } from './traffic';
 
 export { fbm, noise, rng, smooth };
 export type { Arch, Block, Building, Gate, Person, Tree };
@@ -72,6 +73,7 @@ export function makeTrees(): Tree[] {
     if (Math.hypot(x, z) < 34 || lakeD(x, z) < 1.12 || (MAP.sea && y < 0.6) || roadD(x, z) < 4 || courseD(x, z) < 9) return;
     if (GATES.length && Math.abs(x) < 52 && z < 0 && z > -185) return; // keep the training rings clear
     if (ZONES.some((q) => q.id !== 'park' && inZone(q, x, z, 8))) return;
+    if (MAP.low && Math.abs(z - AIRPORT.z) < 55 && x > -900 && x < 760) return; // planes come in low here
     if (solid.some((b) => Math.abs(x - b.x) < b.w / 2 + 5 && Math.abs(z - b.z) < b.d / 2 + 5)) return;
     if (FRAMES.some((f) => Math.hypot(x - f.x, z - f.z) < 24) || TUNNELS.some((f) => Math.hypot(x - f.x, z - f.z) < 20)) return;
     if ([...MAP.arches, ...MAP.spires].some((p) => Math.hypot(x - p.x, z - p.z) < 24)) return;

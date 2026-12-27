@@ -74,11 +74,11 @@ function detail(m: T.MeshStandardMaterial, surface: number) {
 }
 
 /** Height of the land you can only look at. Close to the edge it continues the real map. */
-function beyond(x: number, z: number) {
+export function beyond(x: number, z: number) {
   const m = L.MAP, r = Math.hypot(x, z);
   if (m.sea) { let y = -9; for (const [a, b, h, w] of [[-2300, -1500, 210, 420], [-1750, -1900, 120, 300], [2600, -900, 150, 380], [900, 3000, 190, 520], [3300, 1900, 260, 560], [-3400, 1300, 170, 420]]) y = Math.max(y, -9 + (h + 9) * Math.exp(-(((x - a) / w) ** 2) - ((z - b) / (w * 0.7)) ** 2) * (0.7 + 0.6 * L.fbm(x / 210, z / 210))); return y; }
   const tall = { valley: 330, city: 260, canyon: 190, island: 0, peak: 620 }[m.id], k = L.smooth(1150, 3600, r), ridge = 1 - Math.abs(L.fbm(x / 880 + 11, z / 880 + 5) * 2 - 1);
-  return m.height(x, z) * (1 - k * 0.4) + k * tall * ridge * (0.55 + 0.6 * L.fbm(x / 300, z / 300)) - 3 * (1 - L.smooth(1100, 1400, r));
+  return m.height(x, z) * (1 - k * 0.4) + k * tall * ridge * (1 - 0.55 * (m.low?.(x, z) ?? 0)) * (0.55 + 0.6 * L.fbm(x / 300, z / 300)) - 3 * (1 - L.smooth(1100, 1400, r));
 }
 
 export interface Land { land: T.Mesh[]; far: T.Mesh; water: T.Mesh | null }

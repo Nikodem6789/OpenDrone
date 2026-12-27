@@ -50,8 +50,8 @@ function fronts(city: boolean, night: number): Front[] {
 }
 
 /** Returns the red lamps on the tallest roofs, so they can blink. */
-export function buildBuildings(list: L.Building[], add: Add): T.MeshStandardMaterial | null {
-  if (!list.length) return null;
+export function buildBuildings(every: L.Building[], add: Add): T.MeshStandardMaterial | null {
+  const list = every.filter((b) => !b.own); if (!list.length) return null;
   const id = L.MAP.id, city = id === 'city', kinds = fronts(city, L.MAP.look.stars ? 0.45 : 0), walls: T.BufferGeometry[][] = kinds.map(() => []), r = L.rng(21), c = new T.Color();
   const tiles = canvasTexture(128, 128, (q) => { const u = L.rng(4); q.fillStyle = '#b9b0aa'; q.fillRect(0, 0, 128, 128); for (let y = 0; y < 8; y++) for (let x = -1; x < 9; x++) { const v = 175 + u() * 80, ox = x * 16 + (y % 2) * 8; q.fillStyle = `rgb(${v},${v * 0.96},${v * 0.93})`; q.beginPath(); q.roundRect(ox + 0.7, y * 16 - 3, 14.6, 17.5, [0, 0, 6, 6]); q.fill(); q.fillStyle = 'rgba(0,0,0,.28)'; q.fillRect(ox, y * 16 + 14, 16, 1.6); } }, [0.42, 0.42]);
   const doors: T.BufferGeometry[] = [], trim: T.BufferGeometry[] = [], stacks: T.BufferGeometry[] = [], roofs: T.BufferGeometry[] = [], flats: T.BufferGeometry[] = [], plant: T.BufferGeometry[] = [], tanks: T.BufferGeometry[] = [], lamps: T.BufferGeometry[] = [];

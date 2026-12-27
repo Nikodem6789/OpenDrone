@@ -6,6 +6,8 @@ import { Trees } from './trees';
 import { buildBuildings } from './buildings';
 import { buildLand, groundColor, strata } from './ground';
 import { CloudView } from './clouds';
+import { PlaneView } from './planes';
+import { buildAirport, type Airport } from './airport';
 import { FarShade } from './shade';
 import { SKY, dress, dressOf, look, noShade, shadowStyle } from './look';
 import { M, box, canvasTexture, lattice, lay, rod, strip, type V3 } from './tools';
@@ -15,6 +17,7 @@ import { cloudAt, makeClouds, type Cloud } from '../sim/clouds';
 import type { Detail } from '../quality';
 import type { Region } from '../sim/rules';
 import { zoneDistance } from '../sim/zones';
+import { AIRPORT } from '../sim/traffic';
 import type { Run } from '../sim/run';
 
 export { groundColor };
@@ -27,7 +30,7 @@ export class WorldView {
   private parts!: { still: T.InstancedMesh[]; legs: T.InstancedMesh[]; arms: T.InstancedMesh[] };
   private rotors: T.Group[] = [];
   private zones = new T.Group();
-  private plane = new T.Group();
+  readonly planes: PlaneView; private field: Airport | null = null;
   private beacons: T.Mesh[] = [];
   private gates: T.Mesh[] = [];
   private sky!: T.Mesh; private puffs: CloudView; private lamps: T.MeshStandardMaterial | null = null;
@@ -49,6 +52,7 @@ export class WorldView {
     const land = buildLand(d.surface); s.add(...land.land, land.far); if (land.water) s.add(land.water);
     this.buildRoads(); this.lamps = buildBuildings(buildings, add); this.trees = new Trees(trees, d.samples > 0, d.trees, d.surface ? 215 : 300); s.add(this.trees.root);
     this.buildObstacles(); this.buildSites(); this.buildPeople(); s.add(this.zones, this.course);
+    if (L.MAP.id === 'valley') this.field = buildAirport(s, add, false); this.planes = new PlaneView(L.MAP.id, L.MAP.id === 'valley' ? L.terrain(0, AIRPORT.z) + 0.1 : 0, k.stars > 0); s.add(this.planes.root);
     if (k.grass && d.grass) { this.grass = new Grass((x, z, c) => groundColor(x, z, L.terrain(x, z), c), d.grass); s.add(this.grass.mesh); }
 
     this.clouds = makeClouds(k); const white = new T.Color(k.sun);
@@ -111,13 +115,8 @@ export class WorldView {
     const wide = L.ROADS.filter((q) => q[4] >= 5), paths = L.ROADS.filter((q) => q[4] < 5), strips = (l: typeof wide, up: number) => l.map((q, i) => strip(q[0], q[1], q[2], q[3], q[4], up + i * 0.004));
     if (wide.length) this.mesh(strips(wide, 0.12), lay(M(0x4a4c4f), 2), false);
     if (paths.length) this.mesh(strips(paths, 0.1), lay(M(0xb5a47e), 2), false);
-    const marks: T.BufferGeometry[] = [], a = L.zone('airfield');
+    const marks: T.BufferGeometry[] = [];
     for (const [x1, z1, x2, z2, w] of wide) { if (w < 7) continue; const l = Math.hypot(x2 - x1, z2 - z1), ux = (x2 - x1) / l, uz = (z2 - z1) / l; for (let t = 5; t < l - 6; t += 9) marks.push(strip(x1 + ux * t, z1 + uz * t, x1 + ux * (t + 4), z1 + uz * (t + 4), 0.18, 0.2)); }
-    if (a) {
-      this.mesh([strip(a.x - 95, a.z, a.x + 95, a.z, 18, 0.1), strip(a.x + 40, a.z - 45, a.x + 40, a.z, 10, 0.11)], lay(M(0x3f4246), 2), false);
-      for (let i = -8; i <= 8; i++) marks.push(strip(a.x + i * 10 - 2.5, a.z, a.x + i * 10 + 2.5, a.z, 0.6, 0.16));
-      for (const s of [-1, 1]) for (let i = -3; i <= 3; i++) marks.push(strip(a.x + s * 92 - 4, a.z + i * 2.2, a.x + s * 92 + 4, a.z + i * 2.2, 1, 0.16));
-    }
     if (marks.length) this.mesh(marks, lay(M(0xe9e9e2), 4), false);
     const pad = canvasTexture(512, 512, (q) => {
       q.translate(256, 256); q.fillStyle = '#20252b'; q.beginPath(); q.arc(0, 0, 253, 0, 7); q.fill();
@@ -220,7 +219,7 @@ export class WorldView {
       for (const s of [-1, 1]) { for (let i = 0; i < 26; i++) add(0.22, b.h - 0.3, 0.05, -len / 2 + 0.45 + i * ((len - 0.9) / 25), b.h / 2, s * (wide / 2 - 0.045)); for (const y of [0.09, b.h - 0.09]) add(len, 0.18, 0.12, 0, y, s * (wide / 2 - 0.06)); for (const e of [-1, 1]) { add(0.16, b.h, 0.16, e * (len / 2 - 0.08), b.h / 2, s * (wide / 2 - 0.08)); add(0.05, b.h - 0.4, 0.05, len / 2 - 0.02, b.h / 2, s * 0.35 * e + s * 0.3); } }
       return g;
     });
-    const p = L.zone('restricted'), e = L.zone('event'), m = L.zone('emergency'), a = L.zone('airfield');
+    const p = L.zone('restricted'), e = L.zone('event'), m = L.zone('emergency');
     if (p && L.MAP.id === 'valley') {
     const tower = new T.LatheGeometry([[6.4, 0], [5.2, 9], [4.5, 18], [4.6, 25], [5.1, 30]].map(([x, y]) => new T.Vector2(x, y)), 28);
     for (const s of [-1, 1]) this.mesh(tower.clone().translate(p.x + s * 27, 0, p.z + 6), M(0xcac8c1, 0.9, { side: T.DoubleSide }));
@@ -252,12 +251,6 @@ export class WorldView {
     if (m) { car(m.x - 6, m.z, 0xf4f4f0, 6, 2.5); car(m.x + 5, m.z - 2, 0xc62020, 7, 2.8); car(m.x + 1, m.z + 7, 0x2d5fc4); car(m.x + 9, m.z + 7, 0x9a9da1);
     for (const [x, z] of [[m.x - 6, m.z], [m.x + 5, m.z - 2]]) { const b = new T.Mesh(new RoundedBoxGeometry(0.4, 0.2, 1.5, 3, 0.08), new T.MeshStandardMaterial({ color: 0x3377ff, emissive: 0x2266ff })); b.position.set(x - 1.4, L.terrain(x, z) + (x < m.x ? 2.68 : 2.98), z); this.beacons.push(b); this.scene.add(b); } }
     L.MAP.cars.forEach(([x, z, c]) => car(x, z, c));
-    if (!a) return;
-
-    const white = M(0xf2f3f4, 0.4), g = new T.Group();
-    const add = (q: T.BufferGeometry, mat: T.Material = white) => { const o = new T.Mesh(q, mat); o.castShadow = true; o.userData.moves = true; g.add(o); };
-    add(new T.CapsuleGeometry(0.75, 6, 6, 14).rotateZ(Math.PI / 2)); add(box(1.5, 0.14, 11, 0.8, 0.65)); add(box(0.9, 0.1, 3.4, -3.8, 0.2)); add(box(1.1, 1.6, 0.12, -3.8, 0.9)); add(box(0.05, 2, 0.12, 3.9), M(0x222222)); add(box(1.2, 0.5, 1.2, 1.4, 0.62), M(0x31424e, 0.2));
-    this.plane = g; this.plane.position.set(a.x, 1.2, a.z); this.scene.add(g);
   }
 
   private buildPeople() {
@@ -343,7 +336,7 @@ export class WorldView {
       const m = o as T.Mesh; if (!m.isMesh) return; m.geometry.dispose(); if ((o as T.InstancedMesh).isInstancedMesh) (o as T.InstancedMesh).dispose();
       for (const q of [m.material].flat()) { if (!(q instanceof T.ShaderMaterial)) for (const v of Object.values(q)) if (v instanceof T.Texture) v.dispose(); q.dispose(); }
     });
-    this.puffs.dispose(); look.cloudMap.value.dispose(); this.far.dispose(); this.scene.environment?.dispose(); this.sun.shadow.dispose();
+    this.planes.dispose(); this.puffs.dispose(); look.cloudMap.value.dispose(); this.far.dispose(); this.scene.environment?.dispose(); this.sun.shadow.dispose();
   }
   /** Draws less without building the map again: for when a flight turns out to be too much for the device. */
   lighten(d: Detail) { this.trees.setReach(d.trees); this.puffs.thin(Math.min(1, d.clouds / this.detail.clouds)); this.grass?.thin(d.grass); }
@@ -362,13 +355,7 @@ export class WorldView {
     this.rotors.forEach((g, i) => { const { hub, tips } = bladeTips(i, time); g.position.set(...hub); g.rotation.z = -Math.atan2(tips[0][0] - hub[0], tips[0][1] - hub[1]); });
     this.beacons.forEach((b, i) => { (b.material as T.MeshStandardMaterial).emissiveIntensity = Math.sin(time * 11 + i * 3) > 0 ? 4 : 0.2; }); if (this.lamps) this.lamps.emissiveIntensity = Math.sin(time * 3) > 0.2 ? 6 : 0.15;
 
-    // A light aircraft flies circuits, which is why the airfield is off limits.
-    const a = L.zone('airfield'); if (a) {
-    const k = (time % 50) / 50, th = k * 6.2832, R = 330, cz = a.z + 120;
-    const h = 1.2 + 55 * L.smooth(0.1, 0.35, k) * (1 - L.smooth(0.65, 0.9, k));
-    const px = a.x + Math.sin(th) * R, pz = cz - Math.cos(th) * 120, qx = Math.cos(th) * R, qz = Math.sin(th) * 120;
-    this.plane.position.set(px, Math.max(h, L.terrain(px, pz) + 1.2), pz); this.plane.rotation.set(0, -Math.atan2(qz, qx), 0);
-    }
+    this.planes.update(time, dt); this.field?.update(wind);
     this.movePeople(time, focus, eye);
   }
   /** People only walk on screen when someone is close enough to see it. */

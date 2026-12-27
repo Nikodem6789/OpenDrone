@@ -1,9 +1,13 @@
 // Every place you can fly, as plain data. Units are metres, y is up, north is -z, and home is the origin.
 import { fbm, noise, rng, segDist, smooth } from './noise';
 import { CIRCLE, inZone, type Zone } from './zones';
+import { AIRPORT } from './traffic';
 
 export type MapId = 'valley' | 'city' | 'canyon' | 'island' | 'peak';
-export interface Building { x: number; z: number; w: number; d: number; h: number; roof: number; color: number }
+export interface Building {
+  x: number; z: number; w: number; d: number; h: number; roof: number; color: number;
+  /** The airport draws its own buildings. The shape says what the drone can hit. */ own?: 'hall' | 'tower' | 'hangar';
+}
 export interface Tree { x: number; z: number; y: number; h: number; r: number; pine: boolean; tint: number; kind: 'leaf' | 'pine' | 'palm' | 'cactus' }
 /** A ring. y is its height above the ground and a is the heading you fly through it. */
 export interface Gate { x: number; y: number; z: number; r: number; a: number }
@@ -29,6 +33,8 @@ export interface Look {
 export interface MapDef {
   id: MapId; name: string; blurb: string; look: Look; sea: boolean;
   height(x: number, z: number): number;
+  /** 1 where the hills are kept low, so that planes can fly in. */
+  low?(x: number, z: number): number;
   /** Slides each row of the ground grid sideways, so it can follow a bend. */
   bend?(z: number): number;
   zones: Zone[]; lake: { x: number; z: number; rx: number; rz: number } | null;
@@ -52,7 +58,7 @@ const DAY: Look = {
 
 // ---- Training Valley -------------------------------------------------------
 const vz: Zone[] = [
-  { id: 'airfield', name: 'Airfield', ...CIRCLE(40, 420, 170) }, { id: 'town', name: 'Town', shape: 'rect', x: 290, z: -25, hw: 88, hd: 118 },
+  { id: 'airfield', name: 'Airfield', shape: 'rect', x: -50, z: 402, hw: 460, hd: 84 }, { id: 'town', name: 'Town', shape: 'rect', x: 290, z: -25, hw: 88, hd: 118 },
   { id: 'event', name: 'Open-air concert', ...CIRCLE(150, -215, 35) }, { id: 'restricted', name: 'Power station', ...CIRCLE(-290, -250, 60) },
   { id: 'emergency', name: 'Emergency scene', ...CIRCLE(-170, 230, 50) }, { id: 'park', name: 'Lake national park', ...CIRCLE(-330, 90, 130) },
 ];
@@ -70,21 +76,24 @@ const dip = (l: { x: number; z: number; rx: number; rz: number }, h: number, x: 
 };
 const hillsAround = (x: number, z: number, r: number) => smooth(560, 850, r) * (25 + 90 * fbm(x / 170 + 5, z / 170 + 5));
 
+/** A gap in the hills for planes on their way in and out. */
+const glide = (z: number) => 1 - smooth(70, 270, Math.abs(z - AIRPORT.z));
 const valley: MapDef = {
   ...none, id: 'valley', name: 'Training Valley', blurb: 'Rings, a crane, wires, a town and an airfield', look: DAY, zones: vz, lake: vLake,
   height(x, z) {
     const r = Math.hypot(x, z), north = smooth(-310, -620, z) * (30 + 95 * fbm(x / 170 + 5, z / 170 + 5));
     const flat = Math.max(level(vz[0], 60, x, z), level(vz[1], 60, x, z), level(vz[2], 40, x, z), level(vz[3], 40, x, z), level(vz[4], 30, x, z));
-    return dip(vLake, Math.max(north, hillsAround(x, z, r)) + fbm(x / 90, z / 90) * 5 * smooth(70, 260, r) * (1 - flat), x, z);
+    return dip(vLake, Math.max(north, hillsAround(x, z, r) * (1 - 0.95 * glide(z))) + fbm(x / 90, z / 90) * 5 * smooth(70, 260, r) * (1 - Math.max(flat, 0.8 * glide(z))), x, z);
   },
+  low: (_, z) => glide(z),
   gates: [{ x: 0, y: 3, z: -40, r: 2.2, a: 0 }, { x: 7, y: 5, z: -68, r: 2, a: 0 }, { x: -6, y: 8, z: -96, r: 1.8, a: 0 }, { x: 6, y: 12, z: -124, r: 1.6, a: 0 }, { x: 0, y: 6, z: -152, r: 1.4, a: 0 }],
   course: [[22, 4, -18], [58, 12, -42], [105, 12, -58], [138, 13, -105], [108, 16, -150], [40, 14, -180], [-22, 12, -165], [-52, 10, -118], [-42, 8, -60], [-55.5, 7.5, 16], [-55.5, 7.5, 64], [-15, 7, 78], [34, 5, 72], [52, 2.8, 56], [52, 2.8, 20], [24, 4, 2]],
   poles: [0, 1, 2, 3, 4, 5].map((i) => ({ x: 38 + (i % 2 ? 4 : -4), z: -20 - i * 12, h: 7 })),
   cranes: [{ x: 95, z: -95, h: 46, jib: 38, back: 12 }], masts: [{ x: -95, z: -60, h: 58, guy: 26 }],
   pylons: [{ x: -205, z: -115, h: 26 }, { x: -70, z: -215, h: 26 }, { x: 65, z: -300, h: 26 }], turbines: [{ x: -45, z: -355, h: 48, blade: 19 }, { x: 70, z: -372, h: 48, blade: 19 }],
   frames: [{ x: -60, z: 40 }], tunnels: [{ x: 52, z: 38 }],
-  roads: [[-195, 95, 245, 95, 4], [245, 95, 245, -140, 7], [310, 95, 310, -140, 7], [205, -65, 375, -65, 7], [205, 15, 375, 15, 7], [150, 95, 60, 262, 6], [-170, 95, -170, 260, 6]],
-  cars: [[240, -90, 0xb23a35], [313, -30, 0x3a6fb2], [248, 40, 0xe2e2df], [307, 60, 0x4b4f55]],
+  roads: [[-195, 95, 245, 95, 4], [245, 95, 245, -140, 7], [310, 95, 310, -140, 7], [205, -65, 375, -65, 7], [205, 15, 375, 15, 7], [150, 95, 60, 306, 6], [20, 306, 104, 306, 6], [-170, 95, -170, 260, 6]],
+  cars: [[240, -90, 0xb23a35], [313, -30, 0x3a6fb2], [248, 40, 0xe2e2df], [307, 60, 0x4b4f55], [30, 312, 0xe2e2df], [38, 312, 0x3a6fb2], [88, 312, 0x8a2f2a], [78, 347, 0xf0b429], [-20, 349, 0xf2f2ee]],
   lessons: [
     { x: 85, z: -95, r: 62, title: 'Crane ahead', text: 'The arm reaches 38 m sideways and a thin cable hangs from it. Go around the whole crane, never under the arm.' },
     { x: -95, z: -60, r: 50, title: 'Radio mast ahead', text: 'Thin support wires run from the mast to the ground. You will not see them on camera. Stay 30 m away.' },
@@ -100,7 +109,8 @@ const valley: MapDef = {
       const tall = r() > 0.8;
       out.push({ x, z, w: 11 + r() * 5, d: 10 + r() * 4, h: tall ? 16 + r() * 16 : 5 + r() * 4, roof: tall ? 0 : 3 + r() * 1.5, color: walls[Math.floor(r() * walls.length)] });
     }
-    out.push({ x: 115, z: 375, w: 30, d: 22, h: 10, roof: 0, color: 0x9fa9ae }, { x: 70, z: 375, w: 9, d: 9, h: 19, roof: 0, color: 0xe6e6e0 }, { x: -290, z: -250, w: 36, d: 24, h: 15, roof: 0, color: 0xb8b8b2 }, { x: 12, z: 48, w: 9, d: 7, h: 4, roof: 2.4, color: 0x9b6b48 });
+    const own = (b: { x: number; z: number; w: number; d: number; h: number }, kind: Building['own']): Building => ({ ...b, roof: 0, color: 0xffffff, own: kind });
+    out.push(own(AIRPORT.terminal, 'hall'), own(AIRPORT.fire, 'hall'), own(AIRPORT.tower, 'tower'), ...AIRPORT.hangars.map((h) => own(h, 'hangar')), { x: -290, z: -250, w: 36, d: 24, h: 15, roof: 0, color: 0xb8b8b2 }, { x: 12, z: 48, w: 9, d: 7, h: 4, roof: 2.4, color: 0x9b6b48 });
     return out;
   },
   trees(add, r) {

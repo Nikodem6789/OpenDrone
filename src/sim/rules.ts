@@ -96,7 +96,8 @@ export const region = (id: RegionId) => REGIONS.find((r) => r.id === id)!;
 /** The law says "in sight" and gives no number. The simulator treats this as the limit for a drone this small. */
 export const SIGHT_RANGE = 400;
 /** The runway itself is always off limits, even where a height cap applies around it. */
-export const AIRFIELD_CORE = 105;
+/** The runway and the ground beside it start this far inside the airfield zone. */
+export const AIRFIELD_CORE = 26;
 
 export interface Violation { id: string; title: string; text: string; basis: Basis }
 export interface FlightContext {
@@ -111,7 +112,7 @@ export function evaluate(r: Region, c: FlightContext): Violation[] {
   for (const q of c.zones) {
     const rule = r.zones[q.id];
     if (!rule || !inZone(q, c.x, c.z)) continue;
-    const core = q.id === 'airfield' && Math.hypot(c.x - q.x, c.z - q.z) < AIRFIELD_CORE;
+    const core = q.id === 'airfield' && inZone(q, c.x, c.z, -AIRFIELD_CORE);
     if (rule.ceiling === 0 || core || c.agl > rule.ceiling)
       out.push({ id: q.id, title: rule.ceiling && !core ? `${q.name}: stay under ${rule.ceiling} m` : `No-fly zone: ${q.name}`, text: rule.text, basis: rule.basis });
   }
