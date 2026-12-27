@@ -10,7 +10,7 @@ export class PilotView {
   /** Placed at the pilot's eyes and turned with the body. -z is forward. */
   readonly root = new T.Group();
   readonly feed = new T.WebGLRenderTarget(384, 216, { samples: 2 });
-  readonly lens = new T.PerspectiveCamera(45, 16 / 9, 0.05, 3000);
+  readonly lens = new T.PerspectiveCamera(45, 16 / 9, 0.05, 7000);
   private sticks: T.Group[] = []; private thumbs: T.Group[] = []; private lamp: T.MeshStandardMaterial;
 
   constructor() {

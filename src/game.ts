@@ -96,7 +96,7 @@ export class Game {
       this.buildings = L.makeBuildings(); this.trees = L.makeTrees(); this.people = L.makePeople(); this.colliders = new ColliderWorld(this.buildings, this.trees);
       if (this.view) { for (const o of [this.model?.root, this.ghostModel, ...this.debris.map((d) => d.mesh)]) o?.removeFromParent(); this.view.dispose(); }
       this.view = new WorldView(this.buildings, this.trees, this.people, this.detail, this.renderer);
-      for (const d of this.debris) this.view.scene.add(d.mesh);
+      for (const d of this.debris) { this.view.scene.add(d.mesh); this.view.finish(d.mesh); }
       this.onMap();
     }
     this.craft = craftOf(settings.craft); const paint = PAINTS[settings.paint]?.level <= level() ? settings.paint : 0, key = `${this.craft.id}.${paint}`;
@@ -551,7 +551,7 @@ export class Game {
     } else if (this.seat === 'second') { this.pilotEyes(dt); }
     else { this.droneEye(c); }
     if (this.seat !== 'first' || this.crashed || this.dead) { const far = this.seat === 'second' && !this.watching ? 1 - 0.35 * Math.min(1, Math.max(0, p.distanceTo(this.eyes) - 15) / 90) * (1 - this.down) : 1; c.fov = (2 * Math.atan(0.52 * far * (this.seat === 'second' && c.aspect < 1 ? 1.25 : 1))) / DEG; }
-    this.rig.root.visible = this.seat === 'second' && !this.watching; this.view.pilot.visible = !this.rig.root.visible; c.updateProjectionMatrix();
+    this.rig.root.visible = this.seat === 'second' && !this.watching; this.view.pilot.visible = !this.rig.root.visible; c.near = this.seat === 'second' && !this.watching ? 0.05 : this.seat === 'first' && !this.watching ? 0.08 : 0.15; c.updateProjectionMatrix();
   }
   /** Puts a camera where the drone's own camera is. */
   private droneEye(c: T.PerspectiveCamera) {
@@ -590,7 +590,7 @@ export class Game {
   }
   /** Draws the drone's picture on the phone, only while you can see it and not for every frame. */
   private film() {
-    const r = this.rig; if (r.root.parent !== this.view.scene) this.view.scene.add(r.root);
+    const r = this.rig; if (r.root.parent !== this.view.scene) { this.view.finish(r.root); this.view.scene.add(r.root); }
     if (!r.root.visible || this.head.y > -0.12 || this.reel++ % 3) return;
     const m = this.model.root, was = m.visible; this.droneEye(r.lens); r.lens.updateProjectionMatrix(); m.visible = false; r.root.visible = false; this.view.pilot.visible = true;
     const shadows = this.renderer.shadowMap.autoUpdate; this.renderer.shadowMap.autoUpdate = false; this.renderer.setRenderTarget(r.feed); this.renderer.render(this.view.scene, r.lens); this.renderer.setRenderTarget(null); this.renderer.shadowMap.autoUpdate = shadows;

@@ -7,6 +7,7 @@ import { buildBuildings } from './buildings';
 import { buildLand, groundColor, strata } from './ground';
 import { CloudView } from './clouds';
 import { PlaneView } from './planes';
+import { Flakes } from './flakes';
 import { buildAirport, type Airport } from './airport';
 import { FarShade } from './shade';
 import { SKY, dress, dressOf, look, noShade, shadowStyle } from './look';
@@ -34,7 +35,7 @@ export class WorldView {
   private beacons: T.Mesh[] = [];
   private gates: T.Mesh[] = [];
   private sky!: T.Mesh; private puffs: CloudView; private lamps: T.MeshStandardMaterial | null = null;
-  private trees: Trees; private far: FarShade; private grass: Grass | null = null;
+  private trees: Trees; private far: FarShade; private grass: Grass | null = null; private flakes: Flakes | null = null;
   private course = new T.Group(); private hoops: T.Mesh[] = []; private stars: T.InstancedMesh | null = null;
   private sunDir = new T.Vector3(...L.MAP.look.sunDir).normalize();
   /** A soft dark spot under the drone, for devices without sharp shadows. */
@@ -55,6 +56,8 @@ export class WorldView {
     if (L.MAP.id === 'valley') this.field = buildAirport(s, add, false); this.planes = new PlaneView(L.MAP.id, L.MAP.id === 'valley' ? L.terrain(0, AIRPORT.z) + 0.1 : 0, k.stars > 0); s.add(this.planes.root);
     if (k.grass && d.grass) { this.grass = new Grass((x, z, c) => groundColor(x, z, L.terrain(x, z), c), d.grass); s.add(this.grass.mesh); }
 
+    if (d.flakes) { this.flakes = new Flakes(d.flakes); s.add(this.flakes.mesh); }
+
     this.clouds = makeClouds(k); const white = new T.Color(k.sun);
     this.puffs = new CloudView(this.clouds, d.clouds, { sky: new T.Color(k.ambient[0]).lerp(new T.Color(k.zenith), 0.18).multiplyScalar(k.clouds.dim ?? 0.72), ground: new T.Color(k.ambient[1]).multiplyScalar(0.5), sun: white, power: k.sunPower * 0.42 });
     look.cloudMap.value = this.puffs.shade(); look.cloudAt.value.set(0, 0, k.clouds.base, k.clouds.shade ?? 0.62); s.add(this.puffs.mesh);
@@ -68,7 +71,7 @@ export class WorldView {
     const plain = new Map<T.Material, T.Material>(), simple = this.detail.surface === 0;
     root.traverse((o) => {
       const m = o as T.Mesh; if (!m.isMesh) return; const fix = (q: T.Material): T.Material => {
-        if (!(q instanceof T.MeshStandardMaterial)) return q; if (!simple || q.flatShading) return dress(q);
+        if (!(q instanceof T.MeshStandardMaterial)) return q; if (!simple || q.flatShading || (q.emissive.getHex() && !q.emissiveMap)) return dress(q); // lamps keep their material, because others switch them
         let k = plain.get(q); if (!k) {
           k = new T.MeshLambertMaterial({ color: q.color, map: q.map, vertexColors: q.vertexColors, emissive: q.emissive, emissiveMap: q.emissiveMap, emissiveIntensity: q.emissiveIntensity, alphaTest: q.alphaTest, side: q.side, transparent: q.transparent, opacity: q.opacity, polygonOffset: q.polygonOffset, polygonOffsetFactor: q.polygonOffsetFactor, polygonOffsetUnits: q.polygonOffsetUnits });
           const d = dressOf(q), hook = d ? d.before : Object.hasOwn(q, 'onBeforeCompile') ? q.onBeforeCompile : null; if (hook) k.onBeforeCompile = hook; plain.set(q, dress(k, d?.o));
@@ -310,6 +313,7 @@ export class WorldView {
       sign.position.set(sx, y + 4.4, sz); sign.lookAt(0, y + 4.4, 0);
       const post = new T.Mesh(rod([sx, y - 0.5, sz], [sx, y + 2.5, sz], 0.1, 8), M(0x777b80)); this.zones.add(sign, post);
     }
+    this.finish(this.zones);
   }
   nextGate(i: number) { this.gates.forEach((g, k) => { const m = g.material as T.MeshStandardMaterial; m.emissiveIntensity = k === i ? 1.1 : 0.15; m.color.set(k < i ? 0x35c46a : 0xff7a1a); m.emissive.set(k < i ? 0x18a04a : 0xff5a00); }); }
 
@@ -320,11 +324,13 @@ export class WorldView {
       const last = i === run.course.length - 1, o = new T.Mesh(new T.TorusGeometry(g.r, 0.16, 10, 56), new T.MeshStandardMaterial({ color: 0x101418, emissive: last ? 0xffc82e : 0x18c8ff, transparent: true })), y = L.terrain(g.x, g.z) + g.y;
       o.position.set(g.x, y, g.z); o.rotation.y = -g.a; this.course.add(o); this.hoops.push(o);
     });
+    this.course.traverse((o) => (o.userData.moves = true));
     if (run?.mode === 'stars') {
       const s = new T.Shape(); for (let i = 0; i < 10; i++) { const a = (i / 10) * Math.PI * 2, r = i % 2 ? 0.45 : 1; s[i ? 'lineTo' : 'moveTo'](Math.sin(a) * r, Math.cos(a) * r); } s.closePath();
       const g = new T.ExtrudeGeometry(s, { depth: 0.16, bevelEnabled: true, bevelSize: 0.08, bevelThickness: 0.1, bevelSegments: 2 }).translate(0, 0, -0.08);
       this.stars = new T.InstancedMesh(g, new T.MeshStandardMaterial({ color: 0xffc21a, emissive: 0xff9d00, emissiveIntensity: 0.9, metalness: 0.3, roughness: 0.3 }), run.stars.length); this.stars.frustumCulled = false; this.stars.castShadow = true; this.course.add(this.stars);
     }
+    this.finish(this.course);
   }
   private showRun(run: Run, time: number) {
     this.hoops.forEach((o, i) => { const m = o.material as T.MeshStandardMaterial, next = i === run.next; o.visible = i >= run.next && i < run.next + 4; m.emissiveIntensity = next ? 2.6 + Math.sin(time * 6) * 0.7 : 0.7; m.opacity = next ? 1 : 0.55; });
@@ -339,14 +345,14 @@ export class WorldView {
     this.planes.dispose(); this.puffs.dispose(); look.cloudMap.value.dispose(); this.far.dispose(); this.scene.environment?.dispose(); this.sun.shadow.dispose();
   }
   /** Draws less without building the map again: for when a flight turns out to be too much for the device. */
-  lighten(d: Detail) { this.trees.setReach(d.trees); this.puffs.thin(Math.min(1, d.clouds / this.detail.clouds)); this.grass?.thin(d.grass); }
+  lighten(d: Detail) { this.trees.setReach(d.trees); this.puffs.thin(Math.min(1, d.clouds / this.detail.clouds)); this.grass?.thin(d.grass); this.flakes?.thin(d.flakes); }
 
   /** 0 in clear air, 1 in the middle of a cloud. */
   inCloud(p: { x: number; y: number; z: number }) { return cloudAt(this.clouds, this.puffs.drift, p.x, p.y, p.z); }
   private fogged = 0;
 
   update(time: number, dt: number, focus: T.Vector3, eye: T.Vector3, wind: T.Vector3, run: Run | null = null) {
-    look.clock.value = time; look.breeze.value = Math.min(2.2, 0.35 + wind.length() * 0.16); this.grass?.update(eye); this.trees.update(eye); if (run) this.showRun(run, time);
+    look.clock.value = time; look.breeze.value = Math.min(2.2, 0.35 + wind.length() * 0.16); this.grass?.update(eye); this.flakes?.update(dt, wind); this.trees.update(eye); if (run) this.showRun(run, time);
     this.puffs.update(eye, dt, wind); this.fogged += (this.inCloud(eye) - this.fogged) * Math.min(1, dt * 4); look.haze.value.y = this.fogged ** 2 * 0.075;
     // The shadow picture moves in whole pixels, otherwise shadow edges would crawl.
     const step = (this.detail.reach * 2) / Math.max(1, this.detail.shadow), R = new T.Vector3(0, 1, 0).cross(this.sunDir).normalize(), U = this.sunDir.clone().cross(R), at = focus.clone();
