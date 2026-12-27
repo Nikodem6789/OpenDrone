@@ -100,8 +100,8 @@ function start() {
   const fullB = h('button.fullb', { onclick: () => fullscreen() });
   const fullLabel = () => { const on = !!document.fullscreenElement; fullB.replaceChildren(icon(on ? 'unfull' : 'full'), on ? 'Exit full screen' : 'Full screen'); fullB.setAttribute('aria-label', on ? 'Exit full screen' : 'Full screen'); hud.full(on); };
   document.addEventListener('fullscreenchange', () => { leftFull = !document.fullscreenElement; fullLabel(); }); fullLabel();
-  // Already opened from the Home Screen as an app: there is nothing left to hide.
-  if (matchMedia('(display-mode: standalone)').matches || (navigator as { standalone?: boolean }).standalone) app.classList.add('installed');
+  // Already opened from the Home Screen or in the Android app: there is nothing left to hide.
+  if (matchMedia('(display-mode: standalone)').matches || (navigator as { standalone?: boolean }).standalone || navigator.userAgent.includes('OpenDroneApp')) app.classList.add('installed');
   const home = h('main.home', null,
     h('div.htop', null, h('div.brand', null, icon('logo'), h('h1', null, 'OpenDrone')), h('button', { onclick: () => S.regionPicker(nav) }, icon('globe'), regionL), themeB, fullB),
     challenge,
