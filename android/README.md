@@ -1,6 +1,6 @@
 # OpenDrone for Android
 
-A small app that plays [the website](https://nikodem6789.github.io/OpenDrone/) full screen. Android 10 or newer.
+A small app that plays [the website](https://nikodem6789.github.io/OpenDrone/) full screen and always in landscape. Android 10 or newer.
 
 - **With internet** it opens the website, so you always have the newest version. Meanwhile it downloads `offline.html`, the whole game in one file, if that has changed.
 - **Without internet**, or when the website does not start within 12 seconds, it plays the downloaded copy. A copy also comes with the app, so it works offline from the first start.
