@@ -1,0 +1,36 @@
+plugins { id 'com.android.application' }
+
+// The signing key is private, so it lives outside the repository. See android/README.md.
+def key = new Properties()
+def keyFile = rootProject.file('keystore.properties')
+if (keyFile.exists()) keyFile.withInputStream { key.load(it) }
+
+// A copy of the game goes inside the app, so it works offline from the very first start.
+def game = rootProject.file('../dist-single/index.html')
+def copyGame = tasks.register('copyGame', Copy) {
+    doFirst { if (!game.exists()) throw new GradleException('Run "npm run build:single" in the main folder first.') }
+    from(game) { rename { 'offline.html' } }
+    into layout.buildDirectory.dir('game')
+}
+
+android {
+    namespace 'io.github.nikodem6789.opendrone'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'io.github.nikodem6789.opendrone'
+        minSdk 29
+        targetSdk 35
+        versionCode 1
+        versionName '1.0'
+    }
+    sourceSets.main.assets.srcDir layout.buildDirectory.dir('game')
+    signingConfigs {
+        if (keyFile.exists()) release { storeFile rootProject.file(key.storeFile); storePassword key.storePassword; keyAlias key.keyAlias; keyPassword key.keyPassword }
+    }
+    buildTypes.release {
+        minifyEnabled false
+        if (keyFile.exists()) signingConfig signingConfigs.release
+    }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+}
+tasks.named('preBuild') { dependsOn copyGame }
