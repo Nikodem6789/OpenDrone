@@ -40,3 +40,4 @@ const step = async (n, f) => { const t = Date.now(); let v; try { v = (await f()
     r.story = await ask('return window.story').catch((e) => e.message); r.quality = await ask('return game.quality + " " + game.pacer.scale + " losses " + game.losses').catch((e) => e.message); console.log(((Date.now() - t0) / 1000).toFixed(1), name, JSON.stringify(r));
   }
 })().catch((e) => { out.why = e.message; console.log('FAILED', e.message); }).finally(async () => { try { await call('DELETE', ''); } catch { /* gone */ } d.kill(); server.close(); fs.writeFileSync(path.join(folder, 'why.json'), JSON.stringify(out, null, 1)); process.exit(0); });
+
