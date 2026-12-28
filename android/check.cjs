@@ -45,10 +45,10 @@ function controller(file, name, vendor, product, keys, axes, moves) {
 }
 const XBOX = { 0: [-32768, 32767, 0], 1: [-32768, 32767, 0], 2: [0, 255, 0], 3: [-32768, 32767, 0], 4: [-32768, 32767, 0], 5: [0, 255, 0], 16: [-1, 1, 0], 17: [-1, 1, 0] }, RADIO = Object.fromEntries([0, 1, 2, 3, 4, 5, 6, 7].map((i) => [i, [0, 2047, 1024]]));
 
-async function step(name, f) { const t = Date.now(); try { const v = await f(); seen.steps[name] = v ?? true; console.log(`ok    ${name} (${((Date.now() - t) / 1000).toFixed(1)} s)`, v === undefined ? '' : JSON.stringify(v)); } catch (e) { seen.steps[name] = { failed: e.message.slice(0, 500) }; console.log(`FAIL  ${name}: ${e.message.slice(0, 500)}`); try { picture(`failed-${name.replace(/\W+/g, '-')}`); } catch { /* no picture either */ } } }
+async function step(name, f) { const t = Date.now(); try { const v = await f(); seen.steps[name] = v ?? true; console.log(`ok    ${name} (${((Date.now() - t) / 1000).toFixed(1)} s)`, v === undefined ? '' : JSON.stringify(v)); } catch (e) { seen.steps[name] = { failed: e.message.slice(0, 500) }; console.log(`FAIL  ${name}: ${e.message.slice(0, 500)}`); try { picture(`failed-${name.replace(/\W+/g, '-')}`); } catch { throw new Error('The emulator itself has stopped'); } } }
 
 (async () => {
-  seen.android = shell('getprop ro.build.version.release'); shell('settings put secure immersive_mode_confirmations confirmed; settings put global window_animation_scale 0; settings put global transition_animation_scale 0; settings put global hide_error_dialogs 1; logcat -c');
+  seen.android = shell('getprop ro.build.version.release'); shell('settings put secure immersive_mode_confirmations confirmed; settings put global window_animation_scale 0; settings put global transition_animation_scale 0; settings put global hide_error_dialogs 1; logcat -c'); spawn('adb', ['logcat'], { stdio: ['ignore', fs.openSync(path.join(folder, 'log.txt'), 'w'), 'ignore'] });
   await step('install', () => { const r = adb('install', '-r', apk); if (!/Success/.test(r)) throw new Error(r); });
   await step('no internet', () => internet(false)); start();
 
@@ -76,6 +76,5 @@ async function step(name, f) { const t = Date.now(); try { const v = await f(); 
   }
   seen.errors = [...new Set(errors)]; seen.ok = (kind === 'too-old' || !errors.length) && Object.values(seen.steps).every((s) => !s?.failed);
 })().catch((e) => { seen.why = e.message; }).finally(() => {
-  try { fs.writeFileSync(path.join(folder, 'log.txt'), adb('logcat', '-d')); } catch { /* the emulator is gone */ }
   fs.writeFileSync(path.join(folder, 'check.json'), JSON.stringify(seen, null, 1)); console.log(JSON.stringify({ android: seen.android, ok: seen.ok, why: seen.why, errors: seen.errors })); process.exit(seen.ok ? 0 : 1);
 });

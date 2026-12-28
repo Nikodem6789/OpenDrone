@@ -24,12 +24,12 @@ jobs:
           node-version: 22
       - run: npm ci
       - run: npm run build
-      - run: sudo safaridriver --enable
+      - run: npx vite preview --port 4173 > server.txt 2>&1 & sleep 3
+      - run: sudo safaridriver --enable && node tests/browsers.cjs safari http://localhost:4173/ check
         if: matrix.browser == 'safari'
-      - run: |
-          npx vite preview --port 4173 > server.txt 2>&1 &
-          sleep 3
-          node tests/browsers.cjs ${{ matrix.browser }} http://localhost:4173/ check
+      # Firefox draws 3D only when there is a screen, so it gets a virtual one.
+      - run: sudo apt-get update -q > /dev/null && sudo apt-get install -y -q xvfb libgl1-mesa-dri libegl1 > /dev/null && xvfb-run -a node tests/browsers.cjs firefox http://localhost:4173/ check
+        if: matrix.browser == 'firefox'
       - uses: actions/upload-artifact@v4
         if: always()
         with:

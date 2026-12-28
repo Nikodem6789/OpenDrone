@@ -12,10 +12,13 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { android: 35, kind: '' }
+          - { android: 35, gpu: swangle, kind: '' }
+          - { android: 35, gpu: lavapipe, kind: '' }
+          - { android: 35, gpu: software, kind: '' }
+          - { android: 35, gpu: host, kind: '' }
           # Its web view is from 2019 and cannot run the game. The app has to say so.
-          - { android: 29, kind: too-old }
-    name: Android ${{ matrix.android }}
+          - { android: 29, gpu: swiftshader, kind: too-old }
+    name: Android ${{ matrix.android }} ${{ matrix.gpu }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -41,18 +44,19 @@ jobs:
           mkdir -p "$ANDROID_AVD_HOME"
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          sudo apt-get update -q > /dev/null && sudo apt-get install -y -q xvfb libgl1-mesa-dri libegl1 > /dev/null
           image='system-images;android-${{ matrix.android }};google_apis;x86_64' tools="$ANDROID_HOME/cmdline-tools/latest/bin"
           yes | "$tools/sdkmanager" --install emulator platform-tools "$image" > /dev/null
           echo no | "$tools/avdmanager" create avd -n phone -k "$image"
           printf 'hw.lcd.width=720\nhw.lcd.height=1600\nhw.lcd.density=280\nhw.ramSize=4096\ndisk.dataPartition.size=2G\n' >> "$ANDROID_AVD_HOME/phone.avd/config.ini"
-          nohup "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > emulator.txt 2>&1 &
+          nohup xvfb-run -a -s '-screen 0 1280x800x24' "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -gpu ${{ matrix.gpu }} > emulator.txt 2>&1 &
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
           timeout 600 "$ANDROID_HOME/platform-tools/adb" wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done; sleep 15'
       - run: node android/check.cjs android/app/build/outputs/apk/debug/app-debug.apk check ${{ matrix.kind }}
-      - run: tail -30 emulator.txt
+      - run: tail -40 emulator.txt; sudo dmesg | tail -15; free -m
         if: failure()
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: check-android-${{ matrix.android }}
+          name: check-android-${{ matrix.android }}-${{ matrix.gpu }}
           path: check

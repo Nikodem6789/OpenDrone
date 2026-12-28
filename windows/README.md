@@ -8,6 +8,7 @@ The game as a normal Windows program, for Windows 10 and 11 (64 bit). It has its
 - **F11** or Alt + Enter switches full screen. Escape pauses the game.
 - Xbox, PlayStation and Switch controllers and RC transmitters work when you plug them in. DJI remotes with a cable are under Settings, Control.
 - On a touch screen the sticks appear as soon as you touch it.
+- If the game stops by itself, the program starts it again and the game draws a little less. After the fourth stop within two minutes it asks you instead.
 
 The installer has no paid certificate, so Windows shows "Windows protected your PC" the first time. Choose More info, then Run anyway. It installs only for you, without administrator rights, and you can remove it under Settings, Apps.
 
