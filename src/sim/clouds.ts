@@ -3,7 +3,7 @@
 import { rng, noise } from './noise';
 import type { Look } from './maps';
 
-export interface Puff { x: number; y: number; z: number; r: number; /** 1 in full sun, 0 deep in the shade of its own cloud. */ lit: number; /** 1 at the top, 0 at the flat bottom. */ high: number; kind: number }
+export interface Puff { x: number; y: number; z: number; r: number; /** 1 in full sun, 0 deep in the shade of its own cloud. */ lit: number; /** 1 at the top, 0 at the flat bottom. */ high: number; /** Points away from the rest of the cloud: 0 long in the middle of it, up to 1 at its edge. */ out: V3; kind: number }
 export interface Cloud { x: number; z: number; /** Reach sideways. */ r: number; base: number; top: number; puffs: Puff[] }
 
 /** The pattern repeats after this many metres, far enough away to be hidden by haze. */
@@ -11,7 +11,7 @@ export const CLOUD_TILE = 5200;
 type V3 = [number, number, number];
 
 function heap(r: () => number, x: number, z: number, base: number, size: number, tall: number, sun: V3): Cloud {
-  const puffs: Puff[] = [], put = (dx: number, y: number, dz: number, q: number) => puffs.push({ x: dx, y: base + y, z: dz, r: q, lit: 1, high: 0, kind: Math.floor(r() * 16) });
+  const puffs: Puff[] = [], put = (dx: number, y: number, dz: number, q: number) => puffs.push({ x: dx, y: base + y, z: dz, r: q, lit: 1, high: 0, out: [0, 0, 0], kind: Math.floor(r() * 16) });
   const stretch = 0.75 + r() * 0.6, turn = r() * 6.283, spread = (a: number, d: number): [number, number] => { const u = Math.cos(a) * d * stretch, v = (Math.sin(a) * d) / stretch; return [u * Math.cos(turn) - v * Math.sin(turn), u * Math.sin(turn) + v * Math.cos(turn)]; };
   const body = 5 + Math.floor(r() * 4), towers = 2 + Math.floor(r() * 3);
   for (let i = 0; i < body; i++) { const q = size * (0.3 + r() * 0.14), [u, v] = spread(r() * 6.283, Math.sqrt(r()) * size * 0.55); put(u, q * 0.55, v, q); }
@@ -21,9 +21,10 @@ function heap(r: () => number, x: number, z: number, base: number, size: number,
   }
   const rim = 7 + Math.floor(r() * 6); for (let i = 0; i < rim; i++) { const q = size * (0.13 + r() * 0.13), [u, v] = spread((i / rim) * 6.283 + r(), size * (0.62 + r() * 0.34)); put(u, q * (0.4 + r() * 0.5), v, q); }
   const top = Math.max(...puffs.map((p) => p.y + p.r * 0.8)), reach = Math.max(...puffs.map((p) => Math.hypot(p.x, p.z) + p.r));
-  for (const p of puffs) { // how much of the cloud is between this puff and the sun
-    let deep = 0; for (const q of puffs) { if (q === p) continue; const dx = q.x - p.x, dy = q.y - p.y, dz = q.z - p.z, t = dx * sun[0] + dy * sun[1] + dz * sun[2]; if (t < 0) continue; const off = Math.sqrt(Math.max(0, dx * dx + dy * dy + dz * dz - t * t)); if (off < q.r) deep += Math.sqrt(q.r * q.r - off * off) * Math.min(1, t / q.r); }
-    p.lit = Math.exp((-deep / size) * 1.15); p.high = Math.max(0, Math.min(1, (p.y - base) / Math.max(1, top - base)));
+  for (const p of puffs) { // how much of the cloud is between this puff and the sun, and which way is out
+    let deep = 0, all = 0; const o = p.out; for (const q of puffs) { if (q === p) continue; const dx = q.x - p.x, dy = q.y - p.y, dz = q.z - p.z, d = Math.hypot(dx, dy, dz), w = d > 0.01 ? Math.max(0, 1 - d / (p.r + q.r)) * (q.r / p.r) : 0; all += w; if (w) { o[0] -= (dx / d) * w; o[1] -= (dy / d) * w; o[2] -= (dz / d) * w; }
+      const t = dx * sun[0] + dy * sun[1] + dz * sun[2]; if (t < 0) continue; const off = Math.sqrt(Math.max(0, dx * dx + dy * dy + dz * dz - t * t)); if (off < q.r) deep += Math.sqrt(q.r * q.r - off * off) * Math.min(1, t / q.r); }
+    if (all) for (let i = 0; i < 3; i++) o[i] /= all; else o[1] = 1; p.lit = Math.exp((-deep / size) * 1.15); p.high = Math.max(0, Math.min(1, (p.y - base) / Math.max(1, top - base)));
   }
   return { x, z, r: reach, base, top, puffs };
 }

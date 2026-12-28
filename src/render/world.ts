@@ -59,7 +59,7 @@ export class WorldView {
     if (d.flakes) { this.flakes = new Flakes(d.flakes); s.add(this.flakes.mesh); }
 
     this.clouds = makeClouds(k); const white = new T.Color(k.sun);
-    this.puffs = new CloudView(this.clouds, d.clouds, { sky: new T.Color(k.ambient[0]).lerp(new T.Color(k.zenith), 0.18).multiplyScalar(k.clouds.dim ?? 0.72), ground: new T.Color(k.ambient[1]).multiplyScalar(0.5), sun: white, power: k.sunPower * 0.42 });
+    this.puffs = new CloudView(this.clouds, d.clouds, { sky: new T.Color(k.ambient[0]).lerp(new T.Color(k.zenith), 0.18).multiplyScalar(k.clouds.dim ?? 0.72), ground: new T.Color(k.ambient[1]).lerp(new T.Color(k.ambient[0]), 0.45).multiplyScalar(0.42), sun: white, power: k.sunPower * 0.42 });
     look.cloudMap.value = this.puffs.shade(); look.cloudAt.value.set(0, 0, k.clouds.base, k.clouds.shade ?? 0.62); s.add(this.puffs.mesh);
 
     const soft = canvasTexture(64, 64, (g) => { const q = g.createRadialGradient(32, 32, 2, 32, 32, 32); q.addColorStop(0, 'rgba(0,0,0,.75)'); q.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = q; g.fillRect(0, 0, 64, 64); });
