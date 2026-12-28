@@ -2,6 +2,7 @@
 import { Euler, Quaternion, Vector3 } from 'three';
 import type { Sticks } from './atom';
 import { craftOf, type Craft } from './craft';
+import type { Effect } from './damage';
 
 export type FpvCraft = Extract<Craft, { kind: 'fpv' }>;
 
@@ -61,7 +62,7 @@ export class Fpv {
     return true;
   }
 
-  step(s: Sticks, dt: number, wind: Vector3, drain: number) {
+  step(s: Sticks, dt: number, wind: Vector3, drain: number, hurt?: Effect) {
     if (!this.flying) return;
     const before = this.q.clone();
     let thrust: number;
@@ -86,7 +87,9 @@ export class Fpv {
       const climb = s.throttle * (s.throttle > 0 ? this.craft.climb : 7);
       thrust = this.upright > 0.25 ? Math.min(G * (1 + this.craft.power), Math.max(0, (G + (climb - this.vel.y) * 4) / Math.max(0.5, this.upright))) : 1.5;
     }
-    if (this.battery <= 0) thrust = 0;
+    if (this.battery <= 0) thrust = 0; else if (this.battery < 10) thrust *= 0.8 + this.battery * 0.02; // the voltage sags at the end
+    // A damaged propeller pushes less: the drone dips towards that corner and turns by itself.
+    if (hurt && !this.flipping) { thrust *= hurt.push; const k = this.acro ? 1.1 : 2.6, x = hurt.lean[1] * k, y = -hurt.turn * 0.5, z = -hurt.lean[0] * k, a = Math.hypot(x, y, z) * dt; if (a > 1e-7) this.q.multiply(new Quaternion().setFromAxisAngle(new Vector3(x, y, z).normalize(), a)).normalize(); }
     this.thrust += (thrust - this.thrust) * Math.min(1, dt * 28); // motors take a moment to spin up
 
     const d = before.invert().multiply(this.q), sign = d.w < 0 ? -1 : 1;
@@ -97,6 +100,6 @@ export class Fpv {
     this.vel.y -= G * dt;
     this.vel.addScaledVector(air, -(0.14 + 0.012 * air.length()) * this.craft.drag * dt);
     this.pos.addScaledVector(this.vel, dt);
-    this.battery = Math.max(0, this.battery - (100 / (this.craft.minutes * 60)) * (0.7 + 0.3 * (this.thrust / G) ** 1.3) * drain * dt);
+    this.battery = Math.max(0, this.battery - (100 / (this.craft.minutes * 60)) * (0.7 + 0.3 * (this.thrust / G) ** 1.3) * drain * (hurt?.drain ?? 1) * dt);
   }
 }

@@ -95,9 +95,10 @@ export const region = (id: RegionId) => REGIONS.find((r) => r.id === id)!;
 
 /** The law says "in sight" and gives no number. The simulator treats this as the limit for a drone this small. */
 export const SIGHT_RANGE = 400;
-/** The runway itself is always off limits, even where a height cap applies around it. */
-/** The runway and the ground beside it start this far inside the airfield zone. */
+/** The runway itself is always off limits, even where a height cap applies around it. It and the ground beside it start this far inside the airfield zone. */
 export const AIRFIELD_CORE = 26;
+/** Every country says to give way to crewed aircraft, without a number. The simulator counts this as too close. */
+export const AIRCRAFT_GAP = 130;
 
 export interface Violation { id: string; title: string; text: string; basis: Basis }
 export interface FlightContext {
@@ -105,10 +106,13 @@ export interface FlightContext {
   pilotDistance: number; sightBlocked: boolean;
   personHorizontal: number; personAny: number; propertyDistance: number;
   zones: Zone[];
+  /** Metres to the closest plane in the air. */
+  aircraft?: number;
 }
 
 export function evaluate(r: Region, c: FlightContext): Violation[] {
   const out: Violation[] = [];
+  if ((c.aircraft ?? Infinity) < AIRCRAFT_GAP) out.push({ id: 'aircraft', title: 'Too close to an aircraft', text: 'Crewed aircraft always have priority. Go down at once and move away from their path.', basis: 'law' });
   for (const q of c.zones) {
     const rule = r.zones[q.id];
     if (!rule || !inZone(q, c.x, c.z)) continue;

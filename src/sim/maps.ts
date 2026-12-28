@@ -32,6 +32,7 @@ export interface Look {
 }
 export interface MapDef {
   id: MapId; name: string; blurb: string; look: Look; sea: boolean;
+  /** Air temperature in degrees Celsius. */ air: number; /** Too dark for simple vision sensors. */ dark?: boolean; /** Snow has nothing on it for a sensor to hold on to. */ snow?: boolean;
   height(x: number, z: number): number;
   /** 1 where the hills are kept low, so that planes can fly in. */
   low?(x: number, z: number): number;
@@ -79,7 +80,7 @@ const hillsAround = (x: number, z: number, r: number) => smooth(560, 850, r) * (
 /** A gap in the hills for planes on their way in and out. */
 const glide = (z: number) => 1 - smooth(70, 270, Math.abs(z - AIRPORT.z));
 const valley: MapDef = {
-  ...none, id: 'valley', name: 'Training Valley', blurb: 'Rings, a crane, wires, a town and an airfield', look: DAY, zones: vz, lake: vLake,
+  ...none, id: 'valley', air: 18, name: 'Training Valley', blurb: 'Rings, a crane, wires, a town and an airfield', look: DAY, zones: vz, lake: vLake,
   height(x, z) {
     const r = Math.hypot(x, z), north = smooth(-310, -620, z) * (30 + 95 * fbm(x / 170 + 5, z / 170 + 5));
     const flat = Math.max(level(vz[0], 60, x, z), level(vz[1], 60, x, z), level(vz[2], 40, x, z), level(vz[3], 40, x, z), level(vz[4], 30, x, z));
@@ -135,7 +136,7 @@ const bridge = (x: number, z: number, y: number): Block[] => [0, 9].map((k) => (
 const bridgeGap = (x: number, z: number, y: number): Gap => ({ x, z, a: 0, y0: y + 5.3, rx: 13, ry: 3.6, arch: false, name: 'Bridge gap' });
 const BRIDGES: [number, number, number][] = [[60, -170, 20], [-60, -290, 17], [0, -350, 26], [-120, -170, 24], [120, -350, 19]];
 const city: MapDef = {
-  ...none, id: 'city', name: 'Dusk City', blurb: 'Towers, footbridges and neon to weave through', lake: river,
+  ...none, id: 'city', air: 15, dark: true, name: 'Dusk City', blurb: 'Towers, footbridges and neon to weave through', lake: river,
   look: { horizon: 0xe08a62, zenith: 0x1b1f55, clouds: { count: 80, base: 390, size: 175, tall: 0.8, shade: 0.4, dim: 0.5 }, haze: 1700, stars: 0.35, sun: 0xffa877, sunPower: 2.1, sunDir: [-0.62, 0.42, 0.66], ambient: [0x9aa6e6, 0x5a4a56, 1.25], floor: 0x3a3440, water: 0x243a5c, grass: true },
   zones: [{ id: 'town', name: 'City centre', shape: 'rect', x: 0, z: -262, hw: 245, hd: 185 }, { id: 'event', name: 'Street party', ...CIRCLE(0, -226, 30) }, { id: 'restricted', name: 'Government building', ...CIRCLE(210, -110, 42) }, { id: 'emergency', name: 'Emergency scene', ...CIRCLE(-190, 40, 45) }],
   height: (x, z) => dip(river, hillsAround(x, z, Math.hypot(x, z)), x, z),
@@ -170,7 +171,7 @@ const cArches = [cArch(-95, 15, 19), cArch(-205, 13, 16), cArch(-330, 15, 21), c
 const archGap = (q: Arch): Gap => ({ x: q.x, z: q.z, a: q.a, y0: 0, rx: q.span - q.r, ry: q.h - q.r, arch: true, name: 'Arch gap' });
 const cSpires: Spire[] = [{ x: -34, z: -8, r: 3.4, h: 24, kind: 'rock' }, { x: 36, z: 22, r: 4.4, h: 31, kind: 'rock' }, { x: 26, z: -34, r: 2.6, h: 17, kind: 'rock' }, { x: -24, z: 38, r: 2.4, h: 15, kind: 'rock' }, { x: canyonX(-150) + 9, z: -150, r: 2.4, h: 22, kind: 'rock' }, { x: canyonX(-268) - 9, z: -268, r: 2.6, h: 26, kind: 'rock' }];
 const canyon: MapDef = {
-  ...none, id: 'canyon', name: 'Red Canyon', blurb: 'Race the bends and dive under stone arches',
+  ...none, id: 'canyon', air: 34, name: 'Red Canyon', blurb: 'Race the bends and dive under stone arches',
   bend: canyonX,
   look: { horizon: 0xe9b98a, zenith: 0x2a66b8, clouds: { count: 34, base: 430, size: 120, tall: 0.8 }, haze: 2300, stars: 0, sun: 0xffdcae, sunPower: 4.1, sunDir: [0.45, 0.68, 0.32], ambient: [0xd9e2ff, 0xa86a48, 0.95], floor: 0xa5633f, water: 0x2f6f6a, grass: false },
   zones: [{ id: 'park', name: 'Canyon national park', ...CIRCLE(canyonX(-420), -440, 90) }, { id: 'emergency', name: 'Emergency scene', ...CIRCLE(canyonX(235), 235, 40) }],
@@ -190,7 +191,7 @@ const canyon: MapDef = {
 const iArches: Arch[] = [{ x: 205, z: -150, a: 0.9, span: 13, h: 17, r: 2.8 }, { x: -250, z: 60, a: 0.2, span: 12, h: 15, r: 2.6 }, { x: 60, z: 262, a: 1.5, span: 14, h: 18, r: 3 }];
 const boat = (x: number, z: number, color: number): Block[] => [{ x, z, y: 0, w: 4, d: 11, h: 2, color, label: 'a boat' }, { x, z: z + 1, y: 2, w: 2.8, d: 4, h: 1.8, color: 0xf2f2ee, label: 'a boat' }];
 const island: MapDef = {
-  ...none, id: 'island', name: 'Coral Island', blurb: 'Beaches, a volcano, sea arches and a lighthouse', sea: true,
+  ...none, id: 'island', air: 28, name: 'Coral Island', blurb: 'Beaches, a volcano, sea arches and a lighthouse', sea: true,
   look: { horizon: 0xa9dbe8, zenith: 0x1463b5, clouds: { count: 80, base: 300, size: 138, tall: 1.35 }, haze: 3000, stars: 0, sun: 0xfff3da, sunPower: 4, sunDir: [0.4, 0.75, 0.45], ambient: [0xd4f1ff, 0x8a9a62, 0.9], floor: 0x2b9aa8, water: 0x128a9c, grass: true },
   zones: [{ id: 'park', name: 'Turtle reserve', ...CIRCLE(165, 40, 55) }, { id: 'event', name: 'Beach party', ...CIRCLE(-40, 145, 32) }, { id: 'emergency', name: 'Rescue scene', ...CIRCLE(-165, -10, 38) }],
   height(x, z) {
@@ -215,7 +216,7 @@ const peakAt = (x: number, z: number) => {
 };
 const pArches: Arch[] = [{ x: -30, z: -196, a: 0, span: 13, h: 17, r: 2.6 }, { x: 26, z: -352, a: 0, span: 13, h: 16, r: 2.6 }];
 const peak: MapDef = {
-  ...none, id: 'peak', name: 'Frost Peak', blurb: 'Start on the summit and dive down the slope',
+  ...none, id: 'peak', air: -9, snow: true, name: 'Frost Peak', blurb: 'Start on the summit and dive down the slope',
   look: { horizon: 0xc4d8ea, zenith: 0x1c4f9e, clouds: { count: 72, base: 370, size: 150, tall: 0.9, low: { count: 26, base: 62, size: 70, hole: 620 } }, haze: 2700, stars: 0, sun: 0xfff5e6, sunPower: 4.4, sunDir: [0.62, 0.42, 0.42], ambient: [0xc4dcff, 0xa9bfde, 1.05], floor: 0xdfe8f0, water: 0x5a8aa5, grass: false },
   zones: pz,
   height: (x, z) => { const k = level(pz[1], 40, x, z); return k ? peakAt(x, z) * (1 - k) + peakAt(pz[1].x, pz[1].z) * k : peakAt(x, z); },

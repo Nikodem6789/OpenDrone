@@ -47,6 +47,8 @@ export function bladeTips(i: number, time: number): { hub: V3; tips: V3[] } {
   return { hub, tips: [0, 1, 2].map((k) => { const a = time * 1.1 + i + (k * Math.PI * 2) / 3; return [hub[0] + Math.sin(a) * t.blade, hub[1] + Math.cos(a) * t.blade, hub[2]] as V3; }) };
 }
 
+/** Walls, rock and thick towers stop radio waves. Leaves and wires do not. */
+const solid = (c: Collider) => c.t === 'box' || (c.t === 'rod' && c.r > 0.9);
 const CELL = 24;
 export class ColliderWorld {
   readonly all: Collider[] = [];
@@ -143,6 +145,22 @@ export class ColliderWorld {
     let d = Infinity;
     for (const c of this.all) if (c.property) d = Math.min(d, distance(c, p));
     return d;
+  }
+  /** The closest thing within r metres that a camera can make out. Thin wires are left out, just as real sensors miss them. */
+  sees(p: V3, r: number): { d: number; away: V3; label: string } | null {
+    let best: Collider | null = null, d = r;
+    for (let i = Math.floor((p[0] - r) / CELL); i <= Math.floor((p[0] + r) / CELL); i++) for (let j = Math.floor((p[2] - r) / CELL); j <= Math.floor((p[2] + r) / CELL); j++)
+      for (const c of this.grid.get(`${i},${j}`) ?? []) { if ((c.t === 'rod' && c.r < 0.2) || (c.t === 'box' && p[1] >= c.y1 - 0.02)) continue; const q = distance(c, p); if (q < d) { d = q; best = c; } }
+    if (!best) return null; const e = 0.02, g = [0, 1, 2].map((i) => { const a = [...p] as V3, b = [...p] as V3; a[i] += e; b[i] -= e; return distance(best!, a) - distance(best!, b); }), l = Math.hypot(...g); return { d, label: best.label, away: l > 1e-9 ? [g[0] / l, g[1] / l, g[2] / l] : [0, 0, 0] };
+  }
+  /** Metres of solid ground and walls between two points. */
+  covered(a: V3, b: V3): number {
+    const l = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]), n = Math.max(2, Math.ceil(l / 3)); let m = 0;
+    for (let i = 1; i < n; i++) { const t = i / n, p: V3 = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]; if (p[1] < terrain(p[0], p[2]) || this.near(p[0], p[2]).some((c) => solid(c) && distance(c, p) <= 0.4)) m += l / n; } return m;
+  }
+  /** True when something solid stands in a direction, looking up to far metres. */
+  shaded(p: V3, way: V3, far: number): boolean {
+    for (let s = 0.5; s < far; ) { const d = Math.min(4, 0.4 + s * 0.12), q: V3 = [p[0] + way[0] * s, p[1] + way[1] * s, p[2] + way[2] * s]; if (q[1] < terrain(q[0], q[2])) return true; for (const c of this.near(q[0], q[2])) if (solid(c) && distance(c, q) <= d * 0.45) return true; s += d; } return false;
   }
   /** True when a hill or building stands between the two points. */
   blocked(a: V3, b: V3): boolean {

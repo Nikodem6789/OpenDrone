@@ -3,6 +3,7 @@
 import { Vector3 } from 'three';
 
 import { CRAFTS, type Craft, type FlightMode } from './craft';
+import type { Effect } from './damage';
 export type { FlightMode };
 export type GpsCraft = Extract<Craft, { kind: 'gps' }>;
 export const ATOM2 = CRAFTS[0] as GpsCraft;
@@ -13,6 +14,10 @@ export interface Sticks { throttle: number; yaw: number; pitch: number; roll: nu
 export interface AtomEnv {
   ground: number; wind: Vector3; gust: Vector3;
   maxHeight: number; maxDistance: number; rthHeight: number; drain: number; sensitivity: number;
+  /** 1 holds its place, 0 drifts with the air (no satellites and nothing to see below). */ hold?: number;
+  /** What the obstacle sensors see. */ near?: { d: number; away: [number, number, number] } | null;
+  /** What damage does to it. */ hurt?: Effect;
+  /** Compass trouble from 0 to 1. */ compass?: number; /** Power lost to a cold battery, 0 to 1. */ chill?: number;
 }
 
 const G = 9.81, DEG = Math.PI / 180;
@@ -31,6 +36,8 @@ export class Atom {
   notice = '';
   /** No rules: Sport works at any height and battery level. */
   free = false;
+  /** Brakes by itself for something in front of its sensors. */
+  braking = false; private wobble = 0;
   constructor(readonly craft: GpsCraft = ATOM2) {}
 
   get airborne() { return this.phase !== 'ground' && this.phase !== 'idle'; }
@@ -68,7 +75,9 @@ export class Atom {
     if (over > 1) { fwd /= over; side /= over; }
     let up = s.throttle > 0 ? expo(s.throttle) * m.up : expo(s.throttle) * m.down;
     let turn = expo(clamp(s.yaw * k, -1, 1)) * m.yaw * DEG;
-    let accel = m.accel;
+    const push = (env.hurt?.push ?? 1) * (1 - 0.3 * (env.chill ?? 0)) * (this.battery < 10 ? 0.75 + this.battery * 0.025 : 1), hold = env.hold ?? 1;
+    let accel = m.accel * push; if (up > 0) up *= push; this.wobble += dt;
+    if (env.compass) turn += Math.sin(this.wobble * 1.3) * env.compass * 0.7; if (env.hurt) turn += env.hurt.turn * 0.25;
 
     if (this.phase === 'takeoff') {
       fwd = side = 0; up = clamp((1.25 - agl) * 2, 0.15, 1);
@@ -101,6 +110,11 @@ export class Atom {
     const ox = this.pos.x - this.home.x, oz = this.pos.z - this.home.z, od = Math.hypot(ox, oz) || 1;
     const outward = (tx * ox + tz * oz) / od, allowed = Math.sqrt(2 * accel * 0.7 * Math.max(0, env.maxDistance - od));
     if (outward > allowed) { tx -= ((outward - allowed) * ox) / od; tz -= ((outward - allowed) * oz) / od; }
+    // Obstacle sensors allow only the speed it can still brake from, and keep an arm's length away.
+    const n = env.near; this.braking = false; if (n && this.phase !== 'takeoff' && this.phase !== 'landing') {
+      const h = Math.hypot(n.away[0], n.away[2]), room = Math.max(0, n.d - 1.5); if (h > 0.5) { const nx = n.away[0] / h, nz = n.away[2] / h, to = -(tx * nx + tz * nz), most = Math.sqrt(2 * m.accel * 0.55 * room); if (to > most) { tx += (to - most) * nx; tz += (to - most) * nz; accel = Math.max(accel, m.accel * 1.4); this.braking = to > 0.6; } }
+      else if (n.away[1] < -0.6 && up > 0) up = Math.min(up, room * 1.2);
+    }
     // The motors can only push so hard against moving air.
     const ax = tx - env.wind.x, az = tz - env.wind.z, air = Math.hypot(ax, az);
     const cap = top + 1; if (air > cap) { tx = env.wind.x + (ax * cap) / air; tz = env.wind.z + (az * cap) / air; }
@@ -108,12 +122,15 @@ export class Atom {
     let dx = (tx - this.vel.x) * 2.2, dz = (tz - this.vel.z) * 2.2;
     const dl = Math.hypot(dx, dz);
     if (dl > accel) { dx *= accel / dl; dz *= accel / dl; }
+    // Without position hold it only keeps itself level: the wind carries it, and it coasts instead of braking.
+    if (hold < 0.999) { const k = 0.32; dx = dx * hold + (tx - (this.vel.x - env.wind.x - env.gust.x)) * k * (1 - hold); dz = dz * hold + (tz - (this.vel.z - env.wind.z - env.gust.z)) * k * (1 - hold); }
+    if (env.hurt) { const q = 0.5 * (1.2 - hold); dx += (cy * env.hurt.lean[0] - sy * env.hurt.lean[1]) * q; dz += (sy * env.hurt.lean[0] + cy * env.hurt.lean[1]) * q; }
     const q = Math.min(1, dt * 9);
     this.acc.x += (dx - this.acc.x) * q; this.acc.z += (dz - this.acc.z) * q;
     this.acc.y += (clamp((up - this.vel.y) * 5, -7, 7) - this.acc.y) * Math.min(1, dt * 14);
     this.vel.addScaledVector(this.acc, dt);
     this.pos.addScaledVector(this.vel, dt);
-    this.pos.x += env.gust.x * 0.05 * dt; this.pos.z += env.gust.z * 0.05 * dt; // GPS hold is not perfect in gusts
+    this.pos.x += env.gust.x * 0.05 * dt; this.pos.z += env.gust.z * 0.05 * dt; this.pos.y += (env.gust.y * 0.05 + env.wind.y * 0.06) * dt; // position hold is not perfect in gusts
 
     this.yawRate += (turn - this.yawRate) * Math.min(1, dt * 6);
     this.yaw = wrap(this.yaw + this.yawRate * dt);
@@ -124,7 +141,7 @@ export class Atom {
     this.roll += (Math.atan((cy * lx + sy * lz) / G) - this.roll) * tq;
 
     const airspeed = Math.hypot(this.vel.x - env.wind.x, this.vel.z - env.wind.z);
-    this.battery = Math.max(0, this.battery - (100 / (this.craft.minutes * 60)) * (0.94 + 0.6 * (airspeed / top) ** 2 + Math.max(0, this.vel.y) * 0.07) * env.drain * dt);
+    this.battery = Math.max(0, this.battery - (100 / (this.craft.minutes * 60)) * (0.94 + 0.6 * (airspeed / top) ** 2 + Math.max(0, this.vel.y) * 0.07) * env.drain * (env.hurt?.drain ?? 1) * (1 + 0.6 * (env.chill ?? 0)) * dt);
   }
   /** Flight time left in seconds at a gentle cruise. */
   secondsLeft(drain: number) { return (this.battery / 100) * this.craft.minutes * 60 / drain; }

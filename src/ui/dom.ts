@@ -63,6 +63,7 @@ export const icons = {
   pause: I('<path d="M8 5v14M16 5v14" stroke-width="4"/>'),
   flag: I('<path d="M5 21V4M5 5h13l-3 4 3 4H5" fill="currentColor"/>'),
   star: I('<path d="M12 3l2.7 5.8 6.3.8-4.6 4.4 1.2 6.3-5.6-3.1-5.6 3.1 1.2-6.3L3 9.6l6.3-.8z" fill="currentColor"/>'),
+  tool: I('<path d="M14.500 6.500a4.500 4.500 0 015.800-4.300l-3 3 .8 2.700 2.700.8 3-3" transform="translate(-2.600 .6)"/><path d="M13.500 10L4 19.500 5.500 21 15 11.500" fill="currentColor"/>'),
   trash: I('<path d="M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14"/>'),
 };
 export const icon = (n: keyof typeof icons) => h<'span'>('span.i', { html: icons[n] });

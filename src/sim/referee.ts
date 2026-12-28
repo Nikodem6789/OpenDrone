@@ -6,7 +6,7 @@ export const REPEAT = 10;        // seconds between strikes if you stay
 export const ENTRIES_PER_STRIKE = 3; // breaking the same rule this many times also costs a strike
 
 interface Track { timer: number; entries: number; active: boolean; clearFor: number; struck: boolean }
-export interface Strike { violation: Violation; reason: 'too long' | 'too many times' }
+export interface Strike { violation: Violation; reason: 'too long' | 'too many times' | 'contact' }
 
 /** Turns rule violations into warnings, strikes and finally a forced restart. */
 export class Referee {

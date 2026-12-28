@@ -6,8 +6,10 @@ import { VideoExport } from '../video';
 import type { Seat } from '../game';
 import { REPLAY_MAX, type ReplayCam } from '../replay';
 import { MAX_STRIKES } from '../sim/referee';
+import { needsRepair } from '../sim/damage';
+import { CRACKS } from './cracks';
 import { album } from '../album';
-import { beep, noiseBurst, startAudio } from '../audio';
+import { sfx, startAudio } from '../audio';
 import { dist, distUnit, saveSettings, settings, speed, speedUnit } from '../store';
 import { h, icon, icons, local, row, segmented, slider } from './dom';
 import type { Flip } from '../sim/fpv';
@@ -25,14 +27,16 @@ export class Hud {
   private pop: HTMLElement | null = null; private popKey = '';
   private shoot: Shoot = 'photo'; private rec: { m: MediaRecorder; at: number } | null = null; private timer = 0;
   private manual = false; private ev = 0; private iso = 100; private shutter = 500;
+  /** When each warning started, was last there, and how serious it was. */
+  private shown = new Map<string, { from: number; at: number; level: number }>(); private listed = ''; private fuzz = 0;
   private showAtt = false; private mapState: 'small' | 'big' | 'min' = 'small';
   private toastT = 0; private lessonT = 0; private trickT = 0; private slow = 0; private coolT = 0; private camera3: ReplayCam = 'chase'; private replaySpeed = 0.5; private saving = false; private making: VideoExport | null = null; private asked = 0;
 
-  constructor(private game: Game, input: Input, private map: MiniMap, private go: { back(): void; settings(): void; album(): void; full(): void; replay(): void; replayed(): void }) {
+  constructor(private game: Game, input: Input, private map: MiniMap, private go: { back(): void; settings(): void; album(): void; full(): void; replay(): void; replayed(): void; repair(): void }) {
     const r = (k: string, e: HTMLElement) => (this.$[k] = e);
     const btn = (k: string, label: string, on: (e: Event) => void, ...kids: (Node | string)[]) => r(k, h('button.' + k, { 'aria-label': label, title: label, onclick: (e: Event) => { e.stopPropagation(); on(e); } }, ...kids));
     const mapC = h<'canvas'>('canvas.mapc'), attC = h<'canvas'>('canvas.attc'); this.$.mapC = mapC; this.$.attC = attC;
-    this.feed = h('div.feed', null, game.canvas, r('grid', h('div.grid')), r('noise', h('div.noise')), h('div.gone', { role: 'alert' }, h('b', null, 'Battery empty'), h('span', null, 'The motors have stopped')),
+    this.feed = h('div.feed', null, game.canvas, r('grid', h('div.grid')), r('lens', h('div.lens', { 'aria-hidden': 'true', html: CRACKS })), r('static', h('canvas.static', { width: 128, height: 72, 'aria-hidden': 'true' })), r('noise', h('div.noise')), h('div.gone', { role: 'alert' }, h('b', null, 'Battery empty'), h('span', null, 'The motors have stopped')),
       h('div.top', null,
         btn('back', 'Back', () => this.go.back(), icon('back')),
         btn('status', 'Flight mode and quick settings', () => this.quick(), r('mode', h('b')), r('phase', h('span'))),
@@ -40,15 +44,15 @@ export class Hud {
         btn('train', 'Training tasks', () => this.training()),
         r('run', h('div.run', { role: 'status' })),
         r('score', h('div.score', { role: 'status' })),
-        h('div.grow'), btn('fullb', 'Full screen', () => this.go.full(), icon('full')),
+        h('div.grow'), r('fps', h('div.fpsv')), btn('fullb', 'Full screen', () => this.go.full(), icon('full')),
         btn('gim', 'Gimbal angle', () => this.info('gim'), icon('gimbal'), r('gimV', h('span'))),
-        btn('sat', 'Satellites', () => this.info('sat'), icon('sat'), r('satV', h('span'))),
-        btn('rc', 'Video signal', () => this.info('rc'), r('bars', h('span.bars', null, h('i'), h('i'), h('i'), h('i')))),
+        btn('sat', 'Satellites and position', () => this.info('sat'), icon('sat'), r('satV', h('span'))),
+        btn('rc', 'Radio signal', () => this.info('rc'), r('bars', h('span.bars', null, h('i'), h('i'), h('i'), h('i')))),
         btn('more', 'Settings', () => this.go.settings(), icon('more'))),
       r('tele', h('div.tele')),
-      r('alert', h('div.alert', { role: 'alert' })),
+      r('alert', h('button.alert', { 'aria-live': 'assertive', title: 'Show all warnings', onclick: (e: Event) => { e.stopPropagation(); this.warnings(); } })),
+      r('near', h('div.near', { 'aria-hidden': 'true' }, h('i', { html: '<svg viewBox="0 0 200 200" fill="none" stroke="currentColor" stroke-linecap="round"><path d="M60 17a92 92 0 0180 0" stroke-width="5"/><path d="M66 30a78 78 0 0168 0" stroke-width="4"/><path d="M72 43a64 64 0 0156 0" stroke-width="3"/></svg>' }), h('span'))),
       h('div.acts', null,
-        
         btn('homeb', 'Take off, land or return home', () => this.homeMenu(), icon('home'), r('homeL', h('small'))),
         btn('acrob', 'Switch between Assisted and Acro', () => this.action('acro'), icon('spin'), r('acroL', h('small'))),
         btn('replayb', 'Instant replay', () => this.go.replay(), icon('replay'), h('small', null, 'Replay')),
@@ -69,6 +73,7 @@ export class Hud {
       btn('cool', 'Watch the replay', () => this.go.replay(), icon('replay'), 'Watch replay'), r('rbar', h('div.rbar')),
       r('launch', h('div.launch', null, r('tip', h('p.tip')), r('hint', h('p')),
         r('lock', h('div.lock', { role: 'status' }, r('lockd', h('div.lockd', { 'aria-hidden': 'true' }, h('u', null, h('i')), h('u', null, h('i')))), h('span', null, h('b', null, 'Unlock the motors'), r('lockh', h('span'))))),
+        r('mend', h('button.wide', { hidden: true, onclick: () => { startAudio(); this.go.repair(); } }, icon('tool'), 'Repair the drone')),
         h('button.primary', { onclick: () => { this.close(); startAudio(); this.game.takeoff(); } }, icon('up'), 'Take off'))),
       r('lesson', h('div.lesson', { role: 'status' })), r('toast', h('div.toast', { role: 'status' })));
     this.feed.append(h('div.rail', null,
@@ -109,6 +114,28 @@ export class Hud {
   private expose() { this.game.exposure = this.manual ? (this.iso / 100) * (500 / this.shutter) : 2 ** (this.ev * 0.6); }
   toast(t: string) { this.$.toast.textContent = t; this.$.toast.classList.add('on'); this.toastT = 3; }
 
+  /** The warning to show right now. Serious ones stay, the others come back now and then. */
+  private pick(now: number) {
+    let out = null as (typeof this.game.senses.alerts)[number] | null;
+    for (const a of this.game.senses.alerts) {
+      let e = this.shown.get(a.id); if (!e || now - e.at > 4 || a.level > e.level) this.shown.set(a.id, (e = { from: now, at: now, level: a.level })); e.at = now; e.level = a.level; const t = now - e.from;
+      if (!out && (a.level === 3 || (a.level === 2 ? t % 40 < 8 : t < 5))) out = a;
+    }
+    return out;
+  }
+  /** Everything that is wrong right now, and what to do about it. */
+  private warnings() { this.listed = ''; this.popup('warn', 'left', h('h3', null, 'Warnings'), h('div.warns')); this.list(); }
+  private list() {
+    const g = this.game, box = this.popKey === 'warn' && this.pop?.querySelector('.warns'); if (!box) return; const key = [...g.violations.map((v) => v.id), ...g.senses.alerts.map((a) => a.text)].join('|') || '-'; if (key === this.listed) return; this.listed = key;
+    const item = (level: number, title: string, text: string) => h('div.warn.w' + level, null, h('i'), h('div', null, h('b', null, title), h('p', null, text)));
+    box.replaceChildren(...g.violations.map((v) => item(3, v.title, v.text)), ...g.senses.alerts.map((a) => item(a.level, a.text, a.tip))); if (!box.firstChild) box.append(h('p', null, 'Nothing to worry about right now.'));
+  }
+  /** Static on the goggles when the link gets weak. */
+  private snow(dt: number, q: number) {
+    const c = this.$.static as HTMLCanvasElement, on = this.game.isFpv && q < 0.98; c.classList.toggle('on', on); if (!on || (this.fuzz -= dt) > 0) return; this.fuzz = 0.045;
+    const x = c.getContext('2d')!, d = x.createImageData(128, 72), bad = 1 - q; let tear = 0; for (let j = 0; j < 72; j++) { if (Math.random() < 0.09) tear = Math.random() < bad ? 0.55 + Math.random() * 0.45 : 0; const a = Math.min(1, bad * bad * 0.9 + tear * bad); for (let i = 0; i < 128; i++) { const o = (j * 128 + i) * 4, v = Math.random() * 235; d.data[o] = d.data[o + 1] = d.data[o + 2] = v; d.data[o + 3] = 255 * a * (0.55 + Math.random() * 0.45); } } x.putImageData(d, 0, 0);
+  }
+
   close() { this.pop?.remove(); this.pop = null; this.popKey = ''; }
   private popup(key: string, cls: string, ...kids: (Node | string)[]) {
     if (this.popKey === key) { this.close(); return; }
@@ -142,7 +169,7 @@ export class Hud {
     g.exporter = () => {
       const last = made.work(copy.draw); say(`Saving ${Math.min(99, Math.floor(made.progress * 100))}%`); if (!last) return made.slow;
       g.exporter = null;
-      made.finish().then(async (blob) => { if (ask !== this.asked) return; this.making = null; await album.add('video', blob); done(); beep(1100, 100, 2); this.toast('Video saved to Album'); })
+      made.finish().then(async (blob) => { if (ask !== this.asked) return; this.making = null; await album.add('video', blob); done(); sfx('cut'); this.toast('Video saved to Album'); })
         .catch(() => { if (ask !== this.asked) return; this.making = null; made.cancel(); done(); this.filmReplay(); });
       return false;
     };
@@ -178,12 +205,12 @@ export class Hud {
   }
   private training() { this.popup('train', 'left', h('h3', null, 'Training'), h('ul.tasks', null, this.game.tasks.map((t) => h('li' + (t.done ? '.done' : ''), null, h('span.tick', { html: t.done ? icons.check : '' }), t.label)))); }
   private info(k: 'gim' | 'sat' | 'rc' | 'bat' | 'strikes') {
-    const g = this.game, line = (a: string, b: string) => h('div.kv', null, h('span', null, a), h('b', null, b));
+    const g = this.game, S = g.senses, line = (a: string, b: string) => h('div.kv', null, h('span', null, a), h('b', null, b));
     if (k === 'strikes') this.popup(k, 'left', h('h3', null, `${g.region.name} rules`), h('p', null, `Three strikes and you start again. You have ${g.referee.strikes.length}.`), ...g.referee.strikes.map((s, i) => line(`${i + 1}. ${s.violation.title}`, s.reason)));
     if (k === 'gim') this.popup(k, 'rightp', h('h3', null, 'Gimbal'), line('Tilt', `${Math.round(g.atom.gimbal)}°`), line('Range', '+20° to -90°'), h('button.wide', { onclick: () => { this.action('gimbal'); this.close(); } }, 'Switch 0° / -90°'));
-    if (k === 'sat') this.popup(k, 'rightp', h('h3', null, 'GPS'), line('Satellites', g.isFpv ? 'None' : String(this.sats())), line('Position hold', g.isFpv ? 'Off' : 'On'));
-    if (k === 'rc') this.popup(k, 'rightp', h('h3', null, 'Video signal'), line('Strength', ['Lost', 'Weak', 'Fair', 'Good', 'Strong'][this.signal()]), line('Line of sight', g.violations.some((v) => v.title === 'Drone hidden from view') ? 'Blocked' : 'Clear'));
-    if (k === 'bat') this.popup(k, 'batp', h('h3', null, 'Battery'), line('Level', `${Math.ceil(g.battery)}%`), line('Flight time left', clock(this.left())), ...(g.isFpv ? [] : [line('Until auto return', clock(Math.max(0, this.left() * (1 - 20 / Math.max(20, g.battery))))), line('Until forced landing', clock(Math.max(0, this.left() * (1 - 7 / Math.max(7, g.battery)))))]));
+    if (k === 'sat') this.popup(k, 'rightp', h('h3', null, 'Position'), ...(g.isFpv ? [h('p', null, 'This drone has no satellite receiver. It goes where you steer it.')] : [line('Satellites', String(S.sats)), line('GNSS', { good: 'Good', low: 'Low', none: 'None' }[S.gnss]), line('Held by', S.gnss === 'good' ? 'Satellites' : S.vision ? 'Downward cameras' : S.gnss === 'low' ? 'Few satellites' : 'Nothing'), line('Compass', S.compass > 0.3 ? 'Disturbed' : 'Good'), line('Obstacle cameras', { around: 'On all sides', down: 'Below only', none: 'None' }[g.craft.sees])]));
+    if (k === 'rc') this.popup(k, 'rightp', h('h3', null, 'Radio signal'), line('Strength', S.lost ? 'Lost' : `${Math.round(S.signal * 100)}%, ${['lost', 'weak', 'fair', 'good', 'strong'][S.bars]}`), line('Between you and it', S.wall > 1 ? 'Hill or walls' : 'Open air'), line('Range in the open', `${dist(g.craft.range)} ${distUnit()}`));
+    if (k === 'bat') this.popup(k, 'batp', h('h3', null, 'Battery'), line('Level', `${Math.ceil(g.battery)}%`), line('Flight time left', clock(this.left())), line('Temperature', `${Math.round(S.temp)} °C`), ...(g.isFpv ? [] : [...(g.airborne ? [line('Needed to fly home', `${Math.max(1, Math.ceil(g.need))}%`)] : []), line('Until auto return', clock(Math.max(0, this.left() * (1 - 20 / Math.max(20, g.battery))))), line('Until forced landing', clock(Math.max(0, this.left() * (1 - 7 / Math.max(7, g.battery)))))]));
   }
   private modes() {
     const opt = (m: Shoot, l: string, n: string) => h('button.opt' + (this.shoot === m ? '.on' : ''), { onclick: () => { if (this.rec) return; this.shoot = m; this.timer = 0; this.setZoom(this.game.zoom); this.close(); } }, h('b', null, l), h('span', null, n));
@@ -215,7 +242,7 @@ export class Hud {
   }
   private snap() {
     const g = this.game; g.render(); g.canvas.toBlob((b) => { if (b) void album.add('photo', b); }, 'image/jpeg', 0.92);
-    g.photographed(); noiseBurst(60, 0.25, 5000); this.feed.classList.add('flash'); setTimeout(() => this.feed.classList.remove('flash'), 110);
+    g.photographed(); sfx('shutter'); this.feed.classList.add('flash'); setTimeout(() => this.feed.classList.remove('flash'), 110);
   }
   private record() {
     if (this.rec) { this.stopRecording(); return; }
@@ -224,13 +251,13 @@ export class Hud {
       const m = new MediaRecorder(this.game.canvas.captureStream(30), { mimeType: type, videoBitsPerSecond: 9e6 }), parts: Blob[] = [];
       m.ondataavailable = (e) => { if (e.data.size) parts.push(e.data); };
       m.onstop = () => { if (parts.length) void album.add('video', new Blob(parts, { type: m.mimeType })); };
-      m.start(1000); this.rec = { m, at: performance.now() }; this.game.keepSize = true; beep(1500, 100);
+      m.start(1000); this.rec = { m, at: performance.now() }; this.game.keepSize = true; sfx('film');
     } catch { this.toast('This browser cannot record video'); }
   }
   /** Ends a recording at the end of the crash scene, so the video shows all of it. */
-  stopRecording() { if (!this.rec) return; this.rec.m.stop(); this.rec = null; this.game.keepSize = false; beep(1100, 100, 2); this.toast('Video saved to Album'); }
+  stopRecording() { if (!this.rec) return; this.rec.m.stop(); this.rec = null; this.game.keepSize = false; sfx('cut'); this.toast('Video saved to Album'); }
   leave() { this.closeReplay(true); this.stopRecording(); this.coolT = 0; this.$.cool.classList.remove('on'); this.$.split.classList.remove('on'); this.timer = 0; this.close(); }
-  begin() { this.leave(); this.lessonT = this.toastT = this.trickT = 0; this.$.trick.classList.remove('on'); this.manual = false; this.ev = 0; this.expose(); this.sync(); }
+  begin() { this.leave(); this.lessonT = this.toastT = this.trickT = 0; this.$.trick.classList.remove('on'); this.manual = false; this.ev = 0; this.shown.clear(); this.expose(); this.sync(); }
 
   /** Things that change on a tap, not on every frame. */
   sync() {
@@ -241,8 +268,6 @@ export class Hud {
   }
   full(on: boolean) { const b = this.$.fullb, t = on ? 'Exit full screen' : 'Full screen'; b.replaceChildren(icon(on ? 'unfull' : 'full')); b.title = t; b.setAttribute('aria-label', t); }
   private tipText() { const t = this.game.isFpv ? FTIPS : this.game.rulesOn ? TIPS : ['No rules here. Fly where you like.', TIPS[1], TIPS[6], 'Press P to watch an instant replay.']; return t[Math.floor(this.game.time / 12) % t.length]; }
-  private sats() { return 27 + Math.round(Math.sin(this.game.time * 0.13) * 2); }
-  private signal() { const g = this.game, d = Math.hypot(g.pos.x, g.pos.z); return Math.max(1, (d < 260 ? 4 : 3) - (g.violations.some((v) => v.title === 'Drone hidden from view') ? 2 : 0)); }
   private left() { const g = this.game; return g.isFpv ? (g.battery / 100) * g.craft.minutes * 60 / settings.drain : g.atom.secondsLeft(settings.drain); }
 
   /** From the ground a drone soon looks tiny, so ring it. */
@@ -260,6 +285,12 @@ export class Hud {
     const d = `${dist(g.pos.distanceTo(t as Vector3))} ${distUnit()}`; if (m.lastChild!.textContent !== d) m.lastChild!.textContent = d;
   }
 
+  /** An arc on the side where something solid is close. */
+  private sides() {
+    const g = this.game, n = g.senses.near, e = this.$.near, on = !!n && n.d < 8 && !g.over && !g.dead && g.seat !== 'second'; e.classList.toggle('on', on); if (!on) return; const [x, y, z] = n!.away, tall = Math.abs(y) > 0.8, a = tall ? (y < 0 ? 0 : Math.PI) : Math.atan2(-x, z) - g.yaw;
+    e.className = `near on ${n!.d < 2.6 ? 'red' : n!.d < 5 ? 'amber' : ''}`; (e.firstChild as HTMLElement).style.transform = `rotate(${a}rad)`; const s = e.lastChild as HTMLElement; s.style.left = `${50 + Math.sin(a) * 60}%`; s.style.top = `${50 - Math.cos(a) * 58}%`; const t = `${dist(n!.d, 1)} ${distUnit()}${tall ? (y < 0 ? ' above' : ' below') : ''}`; if (s.textContent !== t) s.textContent = t;
+  }
+
   update(dt: number) {
     const g = this.game, $ = this.$, set = (k: string, t: string) => { if ($[k].textContent !== t) $[k].textContent = t; };
     this.point(); if (this.coolT > 0 && (this.coolT -= dt) <= 0) $.cool.classList.remove('on');
@@ -274,15 +305,16 @@ export class Hud {
     if (this.trickT > 0 && (this.trickT -= dt) <= 0) $.trick.classList.remove('on');
     if (this.timer && !g.paused && (this.timer += dt) > 5) { this.timer = 0.001; this.snap(); }
     this.feed.classList.toggle('dead', g.dead && !g.over);
-    $.noise.classList.toggle('on', g.crashed && !g.falling);
+    $.noise.classList.toggle('on', g.crashed && !g.falling); const q = g.picture; this.snow(dt, q); this.feed.classList.toggle('lost', q <= 0 && !g.isFpv);
+    const dirt = g.seat === 'first' && !g.over && !g.dead ? g.hurt.lens : 0; $.lens.style.opacity = dirt > 0.3 ? String(Math.min(1, dirt * 1.1)) : '0';
     ($.tilt.firstChild as HTMLElement).style.top = `${((20 - g.atom.gimbal) / 110) * 100}%`;
 
     this.slow += dt; if (this.slow < 0.08) return; this.slow = 0;
     set('mode', g.isFpv ? (settings.acro ? 'Acro' : 'Assisted') : g.atom.craft.modes[g.atom.mode].name);
     const ph = g.isFpv ? (g.fpv.flying ? 'Flying' : g.armed ? 'Motors on' : 'Locked') : { ground: 'Locked', idle: 'Motors on', takeoff: 'Taking off', fly: 'Flying', landing: 'Landing', rth: 'Going home' }[g.atom.phase];
     set('phase', ph); set('homeL', !g.airborne ? (g.armed ? 'Take off' : 'Locked') : g.atom.phase === 'rth' || g.atom.phase === 'landing' ? 'Cancel' : 'Land'); $.homeb.classList.toggle('active', !g.isFpv && (g.atom.phase === 'rth' || g.atom.phase === 'landing'));
-    set('gimV', `${Math.round(g.atom.gimbal)}°`); set('satV', g.isFpv ? '0' : String(this.sats()));
-    const sig = this.signal(); [...$.bars.children].forEach((b, i) => b.classList.toggle('on', i < sig));
+    set('gimV', `${Math.round(g.atom.gimbal)}°`); const S = g.senses; set('satV', g.isFpv ? '0' : String(S.sats)); $.sat.className = `sat ${g.airborne && S.gnss !== 'good' ? S.gnss : ''}`;
+    const sig = S.bars; [...$.bars.children].forEach((b, i) => b.classList.toggle('on', i < sig)); $.rc.className = `rc ${sig === 0 ? 'none' : sig === 1 ? 'low' : ''}`; $.fps.hidden = !settings.fps; if (settings.fps) set('fps', `${Math.round(g.pacer.fps)} fps`); this.sides(); this.list();
     const b = Math.ceil(g.battery); set('batV', `${b}%`); set('batT', `${clock(this.left())} left`); $.bat.classList.toggle('low', b <= 20); $.mapbox.style.setProperty('--b', `${b}%`); $.mapbox.style.setProperty('--c', b > 40 ? '#fff' : b > 20 ? '#ffc928' : '#ff3d7f');
     const v = g.vel, hd = Math.hypot(g.pos.x - g.atom.home.x, g.pos.z - g.atom.home.z), u = distUnit(), su = speedUnit();
     const hh = g.pos.y - g.atom.home.y, cell = (v: string | number, unit: string, name: string) => `<span><b>${v}</b> <i>${unit}</i><em>${name}</em></span>`;
@@ -295,17 +327,17 @@ export class Hud {
     set('score', `${g.tricks.score.toLocaleString()} pts${g.tricks.combo > 1 ? ` x${g.tricks.combo}` : ''}`); set('acroL', settings.acro ? 'Acro' : 'Assist');
     const run = g.run; $.run.hidden = !run; if (run) set('run', run.mode === 'race' ? `Ring ${Math.min(run.next + 1, run.course.length)}/${run.course.length}   ${run.time.toFixed(1)} s` : run.mode === 'stars' ? `★ ${run.count}   ${Math.ceil(run.left)} s` : `${Math.ceil(run.left)} s left`); $.run.classList.toggle('hurry', !!run && run.mode !== 'race' && run.started && run.left < 10);
     $.cross.hidden = g.seat !== 'first' || !!g.over;
-    const ready = !g.airborne && !g.over ;  $.launch.classList.toggle('on', ready); $.launch.classList.toggle('locked', !g.armed); this.feed.classList.toggle('locked', ready && !g.armed); set('lockh', settings.sticks && navigator.maxTouchPoints > 0 ? 'Hold both sticks down and inwards' : 'Hold S + D and ↓ + ← together');
+    const ready = !g.airborne && !g.over ;  $.launch.classList.toggle('on', ready); $.launch.classList.toggle('locked', !g.armed); this.feed.classList.toggle('locked', ready && !g.armed); $.mend.hidden = !ready || g.armed || settings.unbreakable || !needsRepair(g.damage, g.craft.guards); set('lockh', settings.sticks && navigator.maxTouchPoints > 0 ? 'Hold both sticks down and inwards' : 'Hold S + D and ↓ + ← together');
     $.lockd.style.setProperty('--u', `${Math.round(g.unlock * 100)}%`); this.point2();
     if (ready) set('hint', settings.sticks ? 'Left: height and turn. Right: move.' : g.isFpv ? 'W A S D: height and turn. Arrows: move. Shift + arrows: flips.' : 'W A S D: height and turn. Arrows: move. H: return home.');
     const w = [...g.violations].sort((a, c) => g.referee.remaining(a.id) - g.referee.remaining(c.id))[0];
-    let alert = '', left = '', cls = '';
+    let alert = '', left = '', cls = ''; const a = g.over || g.dead ? null : this.pick(g.time), rest = g.over || g.dead ? 0 : S.alerts.length + g.violations.length - (w || a ? 1 : 0);
     if (w && !g.over) { alert = w.title; left = `Strike in ${Math.ceil(g.referee.remaining(w.id))}`; cls = 'red'; if (w.basis === 'advice') alert += ' (safety advice)'; }
-    else if (!g.over && g.airborne && g.battery <= 20) { alert = g.rulesOn ? 'Low battery. Return and land as soon as possible.' : 'Low battery'; cls = 'red'; }
-    else if (!g.over && g.airborne && g.strong && g.agl > 8) { alert = 'Strong wind. Fly low and keep the drone close.'; cls = 'amber'; }
+    else if (a) { alert = a.text; cls = a.level === 3 ? 'red' : a.level === 2 ? 'amber' : 'blue'; if (rest) left = `+${rest}`; }
+    else if (rest) { alert = ' '; left = String(rest); cls = 'amber mini'; }
     else if (!g.airborne && !g.over && g.flightTime === 0 && g.rulesOn) { alert = `${g.region.name} rules apply`; cls = 'blue'; }
     else if (!g.airborne && !g.over && g.flightTime === 0) { alert = run ? { race: 'Fly through every ring. The clock starts at the first one.', tricks: '90 seconds of tricks. The clock starts when you take off.', stars: 'Collect stars. Each one adds time.', free: '' }[run.mode] : 'No rules. Fly anywhere'; cls = 'blue'; }
-    const key = alert + left; if ($.alert.dataset.k !== key) { $.alert.dataset.k = key; $.alert.className = `alert ${cls}`; $.alert.replaceChildren(...(alert ? [icon('alert'), h('span', null, alert), ...(left ? [h('b', null, left)] : [])] : [])); }
+    const key = alert + left; if ($.alert.dataset.k !== key) { $.alert.dataset.k = key; $.alert.className = `alert ${cls}`; $.alert.replaceChildren(...(alert ? [icon('alert'), ...(alert.trim() ? [h('span', null, alert)] : []), ...(left ? [h('b', null, left)] : [])] : [])); if (cls.endsWith('mini')) $.alert.setAttribute('aria-label', `${left} warnings`); else $.alert.removeAttribute('aria-label'); }
 
     set('tip', settings.tips ? this.tipText() : '');
     set('viewL', { first: '1st', second: '2nd', third: '3rd' }[g.seat]); this.feed.classList.toggle('second', g.seat === 'second'); set('lookL', g.lookDown ? 'Drone' : 'Controller'); set('zoom', `${g.zoom % 1 < 0.05 ? Math.round(g.zoom) : g.zoom.toFixed(1)}x`);

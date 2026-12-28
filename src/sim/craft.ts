@@ -11,6 +11,17 @@ interface Base {
   guards: boolean;
   /** Metres per second that earns a gold medal in a race. */
   pace: number; pitch: number; lens: number;
+  /** Strongest wind it can hold its place in, in metres per second. */
+  wind: number;
+  /** Which way it can see obstacles by itself. Around: in every direction. Down: only for landing and hovering. */
+  sees: 'around' | 'down' | 'none';
+  /** Its sensors also work in the dark. */
+  night?: boolean;
+  /** The guards are ducts that are part of the body. */
+  ducts?: boolean;
+  /** Radio range in open country, in metres. The maps are small, so it is much shorter than the real one. */
+  range: number;
+  loud?: number;
 }
 export type Craft = Base & ({ kind: 'gps'; modes: Record<FlightMode, ModeSpec> } | { kind: 'fpv'; power: number; drag: number; lean: number; climb: number; turn: number });
 const modes = (names: [string, string, string], speed: number[], up: number[], down: number[], accel: number[]): Record<FlightMode, ModeSpec> =>
@@ -18,19 +29,19 @@ const modes = (names: [string, string, string], speed: number[], up: number[], d
 const CNS: [string, string, string] = ['Cine', 'Normal', 'Sport'];
 
 export const CRAFTS: Craft[] = [
-  { id: 'atom', name: 'Atom 2', maker: 'Potensic', blurb: 'Steady, light and easy to fly', kind: 'gps', grams: 249, minutes: 32, size: 1, guards: false, pace: 9.5, pitch: 1, lens: 79.4, modes: modes(['Video', 'Normal', 'Sport'], [6, 10, 16], [2, 4, 5], [2, 3, 4], [2.5, 4, 4.5]) },
-  { id: 'mini4', name: 'Mini 4 Pro', maker: 'DJI', blurb: 'Pocket sized, quick to climb', kind: 'gps', grams: 249, minutes: 34, size: 1, guards: false, pace: 9.8, pitch: 1.06, lens: 82.1, modes: modes(CNS, [12, 12, 16], [3, 5, 5], [3, 5, 5], [2.5, 4.5, 5.5]) },
-  { id: 'mavic4', name: 'Mavic 4 Pro', maker: 'DJI', blurb: 'Big, powerful and very fast', kind: 'gps', grams: 1063, minutes: 51, size: 1.5, guards: false, pace: 14, pitch: 0.72, lens: 72, modes: modes(CNS, [15, 15, 25], [6, 6, 10], [6, 6, 10], [3, 5.5, 8]) },
-  { id: 'neo', name: 'Neo', maker: 'DJI', blurb: 'Tiny, with guards that shrug off bumps', kind: 'gps', grams: 135, minutes: 18, size: 0.65, guards: true, pace: 5.4, pitch: 1.45, lens: 117.6, modes: modes(CNS, [4, 6, 8], [0.5, 2, 3], [0.5, 2, 2], [2.5, 4, 5]) },
-  { id: 'avata2', name: 'Avata 2', maker: 'DJI', blurb: 'Smooth FPV with guards', kind: 'fpv', grams: 377, minutes: 23, size: 0.95, guards: true, pace: 13, pitch: 0.95, lens: 155, power: 1.7, drag: 1.97, lean: 0.62, climb: 8, turn: 0.75 },
-  { id: 'fpv', name: 'Freestyle 5"', maker: 'FPV', blurb: 'The all-rounder for flips and tricks', kind: 'fpv', grams: 680, minutes: 7, size: 1, guards: false, pace: 16, pitch: 1, lens: 150, power: 2.6, drag: 1, lean: 0.85, climb: 10, turn: 1 },
-  { id: 'racer', name: 'Racer 5"', maker: 'FPV', blurb: 'Stripped down and brutally fast', kind: 'fpv', grams: 480, minutes: 4, size: 0.9, guards: false, pace: 20, pitch: 1.18, lens: 150, power: 4.2, drag: 0.9, lean: 1.05, climb: 15, turn: 1.2 },
-  { id: 'whoop', name: 'Tiny Whoop', maker: 'FPV', blurb: 'Palm sized. Fits through anything', kind: 'fpv', grams: 28, minutes: 4, size: 0.42, guards: true, pace: 9, pitch: 1.9, lens: 145, power: 1.4, drag: 4.45, lean: 0.75, climb: 6, turn: 1.1 },
+  { id: 'atom', wind: 10.7, sees: 'down', range: 1500, name: 'Atom 2', maker: 'Potensic', blurb: 'Steady, light and easy to fly', kind: 'gps', grams: 249, minutes: 32, size: 1, guards: false, pace: 9.5, pitch: 1, lens: 79.4, modes: modes(['Video', 'Normal', 'Sport'], [6, 10, 16], [2, 4, 5], [2, 3, 4], [2.5, 4, 4.5]) },
+  { id: 'mini4', wind: 10.7, sees: 'around', range: 1800, name: 'Mini 4 Pro', maker: 'DJI', blurb: 'Pocket sized, quick to climb', kind: 'gps', grams: 249, minutes: 34, size: 1, guards: false, pace: 9.8, pitch: 1.06, lens: 82.1, modes: modes(CNS, [12, 12, 16], [3, 5, 5], [3, 5, 5], [2.5, 4.5, 5.5]) },
+  { id: 'mavic4', wind: 12, sees: 'around', night: true, range: 2400, loud: 1.25, name: 'Mavic 4 Pro', maker: 'DJI', blurb: 'Big, powerful and very fast', kind: 'gps', grams: 1063, minutes: 51, size: 1.5, guards: false, pace: 14, pitch: 0.72, lens: 72, modes: modes(CNS, [15, 15, 25], [6, 6, 10], [6, 6, 10], [3, 5.5, 8]) },
+  { id: 'neo', wind: 8, sees: 'down', ducts: true, range: 1000, loud: 0.8, name: 'Neo', maker: 'DJI', blurb: 'Tiny, with guards that shrug off bumps', kind: 'gps', grams: 135, minutes: 18, size: 0.65, guards: true, pace: 5.4, pitch: 1.45, lens: 117.6, modes: modes(CNS, [4, 6, 8], [0.5, 2, 3], [0.5, 2, 2], [2.5, 4, 5]) },
+  { id: 'avata2', wind: 10.7, sees: 'down', ducts: true, range: 1600, name: 'Avata 2', maker: 'DJI', blurb: 'Smooth FPV with guards', kind: 'fpv', grams: 377, minutes: 23, size: 0.95, guards: true, pace: 13, pitch: 0.95, lens: 155, power: 1.7, drag: 1.97, lean: 0.62, climb: 8, turn: 0.75 },
+  { id: 'fpv', wind: 14, sees: 'none', range: 1300, loud: 1.3, name: 'Freestyle 5"', maker: 'FPV', blurb: 'The all-rounder for flips and tricks', kind: 'fpv', grams: 680, minutes: 7, size: 1, guards: false, pace: 16, pitch: 1, lens: 150, power: 2.6, drag: 1, lean: 0.85, climb: 10, turn: 1 },
+  { id: 'racer', wind: 15, sees: 'none', range: 1100, loud: 1.35, name: 'Racer 5"', maker: 'FPV', blurb: 'Stripped down and brutally fast', kind: 'fpv', grams: 480, minutes: 4, size: 0.9, guards: false, pace: 20, pitch: 1.18, lens: 150, power: 4.2, drag: 0.9, lean: 1.05, climb: 15, turn: 1.2 },
+  { id: 'whoop', wind: 5, sees: 'none', ducts: true, range: 420, loud: 0.6, name: 'Tiny Whoop', maker: 'FPV', blurb: 'Palm sized. Fits through anything', kind: 'fpv', grams: 28, minutes: 4, size: 0.42, guards: true, pace: 9, pitch: 1.9, lens: 145, power: 1.4, drag: 4.45, lean: 0.75, climb: 6, turn: 1.1 },
 ];
 export const craftOf = (id: string): Craft => CRAFTS.find((c) => c.id === id) ?? CRAFTS[0];
 /** Top level speed. For FPV drones this is where full power and air drag balance out. */
 export function topSpeed(c: Craft) {
-  if (c.kind === 'gps') return c.modes.S.speed;
+  if (c.kind === 'gps') return Math.round(c.modes.S.speed * 10) / 10;
   const push = (9.81 * Math.sqrt((1 + c.power) ** 2 - 1)) / c.drag; return Math.round((Math.sqrt(0.14 ** 2 + 0.048 * push) - 0.14) / 0.024);
 }
 /** Paint colours and the level that unlocks each one. */

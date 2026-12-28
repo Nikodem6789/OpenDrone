@@ -2,7 +2,12 @@ import { DETAIL, LEVELS, type Level } from '../quality';
 import { device, forgetLimit, limited, pickLevel } from '../device';
 import { REGIONS, SIGHT_RANGE, region, type Region, type RegionId } from '../sim/rules';
 import { mapDef, MAPS } from '../sim/maps';
-import { CRAFTS, PAINTS, craftOf, topSpeed } from '../sim/craft';
+import { CRAFTS, craftOf, topSpeed } from '../sim/craft';
+import { CORNER_NAMES, jobs } from '../sim/damage';
+import { isTuned } from '../sim/tune';
+import { buildOf, myCraft } from '../garage';
+import { canSpeak, sfx, startAudio } from '../audio';
+import { paints } from './workshop';
 import { MEDALS, MODE_INFO, levelAt, xpFor, type Mode } from '../sim/run';
 import { bestOf, level, medalCount } from '../progress';
 import { pictures } from './pictures';
@@ -13,7 +18,7 @@ import type { PowerReport } from '../sim/power';
 import { dist, distUnit, speed, speedUnit, saveSettings, settings, stats, type Theme } from '../store';
 import { h, icon, row, segmented, slider, toggle } from './dom';
 
-export interface Nav { fly(): void; home(): void; restart(): void; changed(): void }
+export interface Nav { fly(): void; home(): void; restart(): void; changed(): void; /** The workbench, for the drone you just crashed. */ repair(): void; workshop(): void }
 let host: HTMLElement; let onClose: () => void = () => {};
 let lastFocus: Element | null = null;
 export const setHost = (e: HTMLElement) => (host = e);
@@ -53,7 +58,7 @@ const medalDot = (n: number) => h('i.medal.m' + n, { title: MEDALS[n] });
 
 export function preflight(nav: Nav) {
   if (settings.rules && !settings.region && settings.mode === 'free') { regionPicker(nav, () => preflight(nav)); return; }
-  const c = craftOf(settings.craft), fpv = c.kind === 'fpv', free = settings.mode === 'free', rules = free && settings.rules, r = region(settings.region ?? 'us');
+  const own = isTuned(buildOf(settings.craft)), c = own && (settings.mode === 'free' || !settings.factory) ? myCraft(settings.craft) : craftOf(settings.craft), fpv = c.kind === 'fpv', free = settings.mode === 'free', rules = free && settings.rules, r = region(settings.region ?? 'us');
   const set = (f: () => void) => () => { f(); saveSettings(); nav.changed(); preflight(nav); };
   const flag = (k: 'training' | 'beginner' | 'unbreakable', label: string) => toggle(label, () => settings[k], (v) => { settings[k] = v; saveSettings(); nav.changed(); });
   panel('large', 'Flight setup', [h('div.cols', null,
@@ -67,7 +72,9 @@ export function preflight(nav: Nav) {
     h('div', null,
       h('h3', null, c.name),
       h('div.specs', null, ...[[`${speed(topSpeed(c)).replace('.0', '')} ${speedUnit()}`, fpv ? 'top speed, est.' : 'top speed'], [`${c.minutes} min`, 'flight time'], [`${c.grams.toLocaleString()} g`, 'weight']].map(([a, b]) => h('div', null, h('b', null, a), h('span', null, b)))),
-      h('div.paints', { role: 'group', 'aria-label': 'Paint' }, PAINTS.map((q, i) => { const locked = q.level > level(); return h('button', { 'aria-pressed': String(settings.paint === i), disabled: locked, title: locked ? `${q.name}: reach level ${q.level}` : q.name, 'aria-label': locked ? `${q.name}, unlocks at level ${q.level}` : q.name, style: `--p:${q.color === null ? 'linear-gradient(135deg,#d4d7da 50%,#5a5e63 50%)' : '#' + q.color.toString(16).padStart(6, '0')}`, onclick: set(() => (settings.paint = i)) }, locked ? String(q.level) : ''); })),
+      paints(() => { nav.changed(); preflight(nav); }),
+      h('button.wide.toshop', { onclick: () => { closePanel(true); nav.workshop(); } }, icon('tool'), own ? 'Change parts and tuning' : 'Parts, tuning and guards'),
+      !free && own && row('Factory setup', toggle('Factory setup', () => settings.factory, (v) => { settings.factory = v; saveSettings(); nav.changed(); preflight(nav); }), settings.factory ? 'Leaves your tuning out, so medals count' : 'Your tuning is on. No medals'),
       free && h('h3', null, 'Rules'),
       free && h('div.games.two', { role: 'group', 'aria-label': 'Rules' }, h('button', { 'aria-pressed': String(!settings.rules), onclick: set(() => (settings.rules = false)) }, h('b', null, 'No rules'), h('small', null, 'Fly anywhere, any height')), h('button', { 'aria-pressed': String(settings.rules), onclick: () => { settings.rules = true; saveSettings(); nav.changed(); preflight(nav); } }, h('b', null, 'Country rules'), h('small', null, settings.region ? r.name : 'Pick a country'))),
       !free && h('p.fine0', null, 'Games have no rules, zones or strikes. Win medals to earn XP and unlock paint.'),
@@ -97,15 +104,15 @@ function graphicsPage(save: (f: () => void) => void): (Node | false)[] {
 }
 export function settingsPanel(nav: Nav, inFlight: boolean, close: () => void, tab = 'Safety') {
   const save = (f: () => void) => { f(); saveSettings(); nav.changed(); }, u = () => distUnit(), m = (v: number) => `${dist(v)} ${u()}`, s = settings;
-  const sw = (label: string, k: 'beginner' | 'training' | 'unbreakable' | 'imperial' | 'tips' | 'sideways' | 'grid' | 'sound' | 'sticks' | 'fps', note?: string) => row(label, toggle(label, () => s[k], (v) => save(() => (s[k] = v))), note);
+  const sw = (label: string, k: 'beginner' | 'training' | 'unbreakable' | 'imperial' | 'tips' | 'sideways' | 'grid' | 'sound' | 'voice' | 'real' | 'sticks' | 'fps', note?: string) => row(label, toggle(label, () => s[k], (v) => save(() => (s[k] = v))), note);
   const num = (label: string, k: 'rth' | 'maxHeight' | 'maxDistance' | 'gimbalSpeed' | 'sensitivity', a: number, b: number, st: number, show: (v: number) => string, note?: string) => row(label, slider(label, a, b, st, () => s[k], (v) => save(() => (s[k] = v)), show), note);
   const pages: Record<string, () => (Node | false)[]> = {
     Safety: () => [h('h4', null, 'Flight'), sw('Beginner Mode', 'beginner', '30 m radius, 30 m height, Video Mode only'), h('h4', null, 'Return to Home'), num('Return height', 'rth', 20, 120, 5, m, 'Set this above the tallest obstacle'), h('h4', null, 'Virtual fence'), num('Max height', 'maxHeight', 20, 200, 5, m), num('Max distance', 'maxDistance', 50, 600, 10, m), h('h4', null, 'General'), sw('Imperial units', 'imperial'), sw('Flight safety tips', 'tips')],
     Control: () => [row('Stick mode', segmented([[2, 'Mode 2'], [1, 'Mode 1']], () => s.stickMode, (v) => save(() => (s.stickMode = v as 1 | 2))), 'Mode 2: height on the left stick. Mode 1: height on the right.'), num('Stick sensitivity', 'sensitivity', 0.5, 1.5, 0.05, (v) => `${Math.round(v * 100)}%`), num('Gimbal speed', 'gimbalSpeed', 10, 90, 5, (v) => `${v}°/s`), sw('On-screen sticks', 'sticks'), h('h4', null, 'Keyboard'), controls(craftOf(s.craft).kind === 'fpv'), h('p.fine', null, 'A gamepad works too: sticks to fly, triggers for the camera, bottom button to take off or land, right button to return home.')],
-    Camera: () => [sw('Grid lines', 'grid')],
-    Simulator: () => [!inFlight && sw('Training', 'training', 'Tasks to complete, and tips about obstacles'), sw('Unbreakable', 'unbreakable', 'Bounce off things instead of crashing. No medals while this is on'), windRow(), batteryRow(), sw('Sound', 'sound')],
+    Simulator: () => [!inFlight && sw('Training', 'training', 'Tasks to complete, and tips about obstacles'), sw('Unbreakable', 'unbreakable', 'Bounce off things instead of crashing. No medals while this is on'), sw('Real sensors', 'real', 'In free flight, walls block satellites and the radio, metal disturbs the compass and cold weakens the battery'), windRow(), batteryRow()],
+    Sound: () => [sw('Sound', 'sound'), row('Volume', slider('Volume', 0, 100, 5, () => s.volume, (v) => save(() => (s.volume = v)), (v) => `${v}%`)), row('Test', h('button.wide', { onclick: () => { startAudio(); sfx('care'); } }, 'Play a warning')), canSpeak() && sw('Spoken warnings', 'voice', 'Reads warnings aloud, like a real drone app')],
     Graphics: () => graphicsPage(save),
-    Display: () => [row('Theme', segmented([['auto', 'Auto'], ['light', 'Light'], ['dark', 'Dark']] as [Theme, string][], () => s.theme, (v) => save(() => (s.theme = v))), 'Auto follows your device'), sw('Turn sideways', 'sideways', 'On an upright phone, turn the screen on its side for a wider view')],
+    Display: () => [row('Theme', segmented([['auto', 'Auto'], ['light', 'Light'], ['dark', 'Dark']] as [Theme, string][], () => s.theme, (v) => save(() => (s.theme = v))), 'Auto follows your device'), sw('Turn sideways', 'sideways', 'On an upright phone, turn the screen on its side for a wider view'), sw('Grid lines', 'grid', 'Thirds, for better pictures')],
     About: () => [h('p', null, 'OpenDrone is an unofficial simulator with its own design. It is not made or approved by Potensic or DJI, and their names belong to them.'), h('p', null, 'Weights, flight times and top speeds of the Potensic and DJI drones come from the makers. Speeds in the slower modes are partly estimates, and so is all handling. The Freestyle, Racer and Tiny Whoop are generic drones.')],
   };
   panel('drawer', 'Settings', [h('div.tabs', null, h('nav', null, Object.keys(pages).map((t) => h('button', { 'aria-pressed': String(t === tab), onclick: () => settingsPanel(nav, inFlight, close, t) }, t))), h('div.page', null, pages[tab](), inFlight && h('div.ends', null, h('button.wide', { onclick: () => { closePanel(true); nav.restart(); } }, 'Restart flight'))))], close);
@@ -132,7 +139,7 @@ export async function albumPanel(close: () => void) {
 const xpBar = () => { const l = level(), a = xpFor(l), b = xpFor(l + 1); return h('div.xp', null, h('b', null, `Level ${l}`), h('div.xpb', null, h('i', { style: `width:${((stats.xp - a) / (b - a)) * 100}%` })), h('span', null, `${(b - stats.xp).toLocaleString()} XP to level ${levelAt(b)}`)); };
 export function mePanel() {
   const kv = (a: string, b: string) => h('div.stat', null, h('b', null, b), h('span', null, a));
-  panel('mid', 'Flight records', [xpBar(), h('div.stats', null, kv('Gold', String(medalCount(3))), kv('Silver', String(medalCount(2))), kv('Bronze', String(medalCount(1))), kv('Daily challenges', String(stats.dailies)), kv('Tricks', String(stats.tricks)), kv('Best trick score', stats.best.toLocaleString()), kv('Flights', String(stats.flights)), kv('Time in the air', `${Math.floor(stats.seconds / 60)} min`), kv('Distance', settings.imperial ? `${(stats.metres / 1609).toFixed(1)} mi` : `${(stats.metres / 1000).toFixed(1)} km`), kv('Clean landings', String(stats.clean)), kv('Crashes', String(stats.crashes)))]);
+  panel('mid', 'Flight records', [xpBar(), h('div.stats', null, kv('Gold', String(medalCount(3))), kv('Silver', String(medalCount(2))), kv('Bronze', String(medalCount(1))), kv('Daily challenges', String(stats.dailies)), kv('Tricks', String(stats.tricks)), kv('Best trick score', stats.best.toLocaleString()), kv('Flights', String(stats.flights)), kv('Time in the air', `${Math.floor(stats.seconds / 60)} min`), kv('Distance', settings.imperial ? `${(stats.metres / 1609).toFixed(1)} mi` : `${(stats.metres / 1000).toFixed(1)} km`), kv('Clean landings', String(stats.clean)), kv('Crashes', String(stats.crashes)), kv('Repairs', String(stats.repairs)))]);
 }
 const mmss = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
 /** Battery left against battery needed to fly home, over the whole flight. */
@@ -148,15 +155,21 @@ function powerAdvice(p: PowerReport): string {
   if (p.time - m.t > 2) return `You could still have flown home at ${mmss(m.t)}, with ${Math.ceil(m.battery)}% left and ${dist(m.away)} ${distUnit()} to go. From that far out, turn back at ${Math.min(95, Math.ceil((m.battery + 5) / 5) * 5)}%.`;
   return end.away < 30 ? 'You were right by home, so there was time to land. Start landing when the battery turns red at 20%.' : 'You nearly made it. Turn back a little sooner next time.';
 }
+/** The damage in words, corner by corner. */
+function brokenList(g: Game) {
+  const names = { prop: 'propeller', motor: 'motor', arm: 'arm', guard: 'guard' }, at = new Map<string, string[]>(), rest: string[] = [];
+  for (const j of jobs(g.damage, g.craft.guards)) if ('corner' in j) { const k = CORNER_NAMES[j.corner]; at.set(k, [...(at.get(k) ?? []), names[j.kind]]); } else rest.push({ camera: 'camera', battery: 'battery', dry: 'water in the electronics' }[j.kind]);
+  const list = [...[...at].map(([k, l]) => `${k} ${l.length > 1 ? `${l.slice(0, -1).join(', ')} and ${l[l.length - 1]}` : l[0]}`), ...rest]; return list.length > 1 ? `${list.slice(0, -1).join(', ')} and ${list[list.length - 1]}` : list[0] ?? 'only scratches';
+}
 export function endPanel(nav: Nav, end: End, g: Game, replay: () => void) {
-  const q = end.result, mode = g.run?.mode ?? 'free', won = end.kind === 'finish', p = end.power, go = (f: () => void) => () => { closePanel(true); f(); };
-  const facts = h('p.fine', null, `Flight time ${mmss(g.flightTime)}. Distance ${dist(g.travelled)} ${distUnit()}.${g.tasks.length ? ` Training ${g.tasks.filter((q) => q.done).length} of ${g.tasks.length}.` : ''}${g.isFpv && !q ? ` Trick score ${g.tricks.score.toLocaleString()}.` : ''}`);
-  const bar = h('div.bar', null, h('button.primary', { onclick: go(nav.restart) }, won ? 'Go again' : p ? 'New battery' : 'Restart'), h('button.wide', { onclick: go(replay) }, icon('replay'), 'Instant replay'), h('button.wide', { onclick: go(() => preflight(nav)) }, 'Flight setup'), h('button.wide', { onclick: go(nav.home) }, 'Home'));
+  const q = end.result, mode = g.run?.mode ?? 'free', won = end.kind === 'finish', p = end.power, fix = !!end.repair && mode === 'free', go = (f: () => void) => () => { closePanel(true); f(); };
+  const broken = fix && h('p.fine0', null, `Broken: ${brokenList(g)}.`), facts = h('p.fine', null, `Flight time ${mmss(g.flightTime)}. Distance ${dist(g.travelled)} ${distUnit()}.${g.tasks.length ? ` Training ${g.tasks.filter((q) => q.done).length} of ${g.tasks.length}.` : ''}${g.isFpv && !q ? ` Trick score ${g.tricks.score.toLocaleString()}.` : ''}`);
+  const bar = h('div.bar', null, fix && h('button.primary', { onclick: go(nav.repair) }, icon('tool'), 'Repair the drone'), h(fix ? 'button.wide' : 'button.primary', { onclick: go(nav.restart) }, won ? 'Go again' : fix ? 'Take a new drone' : p ? 'New battery' : 'Restart'), h('button.wide', { onclick: go(replay) }, icon('replay'), 'Instant replay'), h('button.wide', { onclick: go(() => preflight(nav)) }, 'Flight setup'), h('button.wide', { onclick: go(nav.home) }, 'Home'));
   const result = !!q && h('div.result', null, h('div.big', null, medalDot(q.medal), h('b', null, value(mode, q.value)), q.isBest ? h('span.new', null, 'New best') : q.best !== null && h('span', null, `Best ${value(mode, q.best)}`)),
     h('div.goals', null, [2, 1, 0].map((i) => h('span' + (q.medal > i ? '.got' : ''), null, medalDot(i + 1), value(mode, mode === 'race' ? Math.round(q.targets[i] * 10) / 10 : q.targets[i])))),
     q.daily && h('p.new', null, 'Daily challenge done! +200 XP'), h('p.fine0', null, q.counted ? `+${q.xp} XP` : 'Unbreakable is on, so this run does not count.'), !p && xpBar());
-  if (p) { panel('flat', 'Game over, battery empty', [h('div', null, h('div.cell', null, h('div.ring'), '0%'), h('h3', null, end.title), h('p', null, end.detail), h('p.late', null, powerAdvice(p)), result, facts, bar), powerPlot(p)], null); return; }
-  panel(won ? 'mid.won' : 'mid.over', won ? end.title : { crash: 'You crashed', person: 'You hit someone', water: 'Lost in the water', battery: 'Battery empty', strikes: 'Three strikes', finish: '' }[end.kind], [!won && h('p', null, end.detail), result,
+  if (p) { panel('flat', 'Game over, battery empty', [h('div', null, h('div.cell', null, h('div.ring'), '0%'), h('h3', null, end.title), h('p', null, end.detail), h('p.late', null, powerAdvice(p)), broken, result, facts, bar), powerPlot(p)], null); return; }
+  panel(won ? 'mid.won' : 'mid.over', won ? end.title : { crash: 'You crashed', person: 'You hit someone', water: 'Lost in the water', battery: 'Battery empty', strikes: 'Three strikes', finish: '' }[end.kind], [!won && h('p', null, end.detail), broken, result,
     !!end.lesson && h('div.learn', null, h('b', null, end.kind === 'strikes' ? 'The rule' : 'Next time'), h('p', null, end.lesson)),
     end.strikes.length > 0 && h('div', null, h('h4', null, 'Your strikes'), h('ol.plain', null, end.strikes.map((s) => h('li', null, `${s.violation.title} (${s.reason})`)))), facts, bar], null);
 }
