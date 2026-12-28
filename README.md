@@ -2,7 +2,7 @@
 
 
 A project that was made with AI out of boredom
-A drone flight simulator that runs in your browser. Fly eight drones over five maps with no rules at all or under the drone rules of a country you choose.
+A drone flight simulator that runs in your browser. Fly eight drones over seven maps with no rules at all or under the drone rules of a country you choose.
 
 Unofficial. Not made or approved by Potensic or DJI.
 
@@ -24,14 +24,14 @@ npm run build:single   # one HTML file in dist-single/ that opens offline
 
 ## How it plays:
 
-- **Career:** five cups with fifteen race tracks. You race laps against up to four other pilots, each with their own style, through gates, rings, dive gates and around flags. Rivals follow how fast you fly, or you pick Easy, Normal or Hard. First place wins three stars, and stars open the next cup. After a crash you go on from the last gate.
+- **Career:** seven cups with 21 race tracks. You race laps against up to four other pilots, each with their own style, through gates, rings, dive gates and around flags. Rivals follow how fast you fly, or you pick Easy, Normal or Hard. First place wins three stars, and stars open the next cup. After a crash you go on from the last gate.
 - **Flying school:** twelve lessons, from the first stick movement to a combo of three tricks. A teacher flies each trick in front of you with real physics while you see the sticks move, and then it is your turn.
-- **Jobs:** thirteen kinds of work with their own stars. Film a rally car, a speedboat and a skier, carry parcels on a swinging rope, find lost hikers with a thermal camera, photograph turbines and bridges, catch rogue drones with a net, drop water on a forest fire, and pop runaway balloons.
+- **Jobs:** sixteen jobs with their own stars. Film a rally car, a speedboat and a skier, carry parcels on a swinging rope, find lost hikers with a thermal camera, photograph turbines and bridges, catch rogue drones with a net, drop water on a forest fire, and pop runaway balloons, also in every room of a house.
 - **Your own tracks:** build a race track by flying it. Wherever you want a gate, ring, dive gate or flag, you place one. Then test it and keep it.
 - **Challenge a friend:** after any race the game makes a link. Whoever opens it races your ghost in the browser, on any track, also on one you built. The track and the flight are in the link itself, so nothing is stored on a server.
 - **Games:** fly free, race through the rings against the ghost of your best run, score tricks for 90 seconds, or collect stars before time runs out. Each has bronze, silver and gold.
 - **Drones:** Potensic Atom 2, DJI Mini 4 Pro, Mavic 4 Pro, Neo and Avata 2, plus a freestyle FPV drone, a racer and a tiny whoop.
-- **Maps:** Training Valley, Dusk City, Red Canyon, Coral Island and Frost Peak.
+- **Maps:** Training Valley, Dusk City, Red Canyon, Coral Island, Frost Peak, and two places built for FPV. **The Old Works** is an empty factory: fly through the hall, up inside a conveyor bridge, along the top of the silos and straight down a cooling tower. **The House** is made for the Tiny Whoop: ten furnished rooms, an attic and a garden, with open windows, stairs, a shelf you can fly through and a secret passage. The mini map shows the plan of the floor you are on.
 - **Daily challenge and levels:** a new challenge every day. Flying and medals earn XP, and levels unlock paint.
 - **No rules or country rules:** fly anywhere, or pick the United States, United Kingdom, European Union, Canada, Australia or Japan. The height limit, no-fly zones, and distances from people and buildings all change.
 - **Instant replay:** watch the last 3 to 60 seconds at any time, also after a crash. Choose the camera and speed, and save it as a video without playing it again. Saved replays and photos are sharp also where the game itself draws fewer pixels to stay smooth.

@@ -90,7 +90,7 @@ export class Race implements Mission {
   }
   /** Flew by the gate on the outside, or went on to the one after it. */
   private past(g: TrackGate, a: V, b: V) {
-    const n = this.course[this.next + 1]; if (n && passes(n, a, b)) return true; if (g.kind === 'dive') return false; const f = through(g), m = middle(g), d = (p: V) => (p.x - m.x) * f.x + (p.z - m.z) * f.z; return d(a) < 0 && d(b) >= 0 && Math.hypot(b.x - m.x, b.y - m.y, b.z - m.z) < g.r + 9;
+    const n = this.course[this.next + 1]; if (n && passes(n, a, b)) return true; if (g.kind === 'dive') return false; const f = through(g), m = middle(g), d = (p: V) => (p.x - m.x) * f.x + (p.z - m.z) * f.z; return d(a) < 0 && d(b) >= 0 && Math.hypot(b.x - m.x, b.y - m.y, b.z - m.z) < g.r + 9 * Math.min(1, scaleOf(this.track) * 1.2);
   }
   /** How far ahead or behind you are at a gate, against the pilot next to you. */
   private gap(j: number): [string, boolean] {

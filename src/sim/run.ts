@@ -23,6 +23,7 @@ export function through(g: Gate, a: V3, b: V3) {
 }
 /** The same check for the openings under arches and between bridges. */
 export function throughGap(g: Gap, a: V3, b: V3) {
+  if (g.down) { const y = terrain(g.x, g.z) + g.y0; if (a.y < y || b.y >= y) return false; const t = (a.y - y) / (a.y - b.y); return Math.hypot(a.x + (b.x - a.x) * t - g.x, a.z + (b.z - a.z) * t - g.z) < g.rx; }
   const p = facing(g, a.x, a.z).ahead, q = facing(g, b.x, b.z).ahead; if (p * q > 0 || p === q) return false;
   const t = p / (p - q), side = facing(g, a.x + (b.x - a.x) * t, a.z + (b.z - a.z) * t).side / g.rx, up = a.y + (b.y - a.y) * t - terrain(g.x, g.z) - g.y0, y = up / g.ry;
   return g.arch ? up > 0 && Math.hypot(side, y) < 1 : Math.abs(side) < 1 && Math.abs(y) < 1;
@@ -38,9 +39,10 @@ export function medal(mode: Mode, value: number, t: [number, number, number]): M
 export class Run {
   time = 0; started = false; done = false;
   next = 0; splits: number[] = []; stars: Star[] = []; count = 0; left: number;
-  constructor(readonly mode: Mode, readonly course: Gate[], private place: () => Star = () => ({ x: 0, y: 0, z: 0 })) {
+  /** grab: how close you have to get to a star. */
+  constructor(readonly mode: Mode, readonly course: Gate[], private place: () => Star = () => ({ x: 0, y: 0, z: 0 }), private grab = 1.9) {
     this.left = mode === 'tricks' ? TRICK_TIME : STAR_TIME;
-    if (mode === 'stars') this.stars = Array.from({ length: 14 }, place);
+    if (mode === 'stars') for (let i = 0; i < 14; i++) this.stars.push(place());
   }
   /** Moves the clock on. Returns what just happened. */
   step(a: V3, b: V3, flying: boolean, dt: number): 'ring' | 'star' | 'done' | null {
@@ -57,7 +59,7 @@ export class Run {
     this.time += dt; this.left -= dt;
     if (this.left <= 0) { this.left = 0; this.done = true; return 'done'; }
     if (this.mode === 'stars') for (let i = 0; i < this.stars.length; i++) {
-      const s = this.stars[i]; if (Math.hypot(b.x - s.x, b.y - s.y, b.z - s.z) > 1.9) continue;
+      const s = this.stars[i]; if (Math.hypot(b.x - s.x, b.y - s.y, b.z - s.z) > this.grab) continue;
       this.stars[i] = this.place(); this.count++; this.left = Math.min(STAR_TIME + 15, this.left + starBonus(this.count - 1)); return 'star';
     }
     return null;

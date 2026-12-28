@@ -1,6 +1,6 @@
 // Work for a drone: filming, catching, carrying, searching, checking and putting out fires. No graphics.
 import { Vector3 } from 'three';
-import { WATER_Y, isWater } from './layout';
+import { MAP, WATER_Y, isWater } from './layout';
 import type { MapId } from './maps';
 import { NOTHING, STATE, clock, type Cue, type Flying, type Mark, type Mission, type Outcome, type Spawn, type Stars, type World } from './mission';
 import { rng } from './noise';
@@ -16,7 +16,7 @@ export interface ParcelSpec extends Base { type: 'parcel'; depot: { x: number; z
 export interface SearchSpec extends Base { type: 'search'; area: { x: number; z: number; r: number }; people: number; animals: number; start: { x: number; z: number; a: number } }
 export interface InspectSpec extends Base { type: 'inspect'; spots: { x: number; y: number; z: number; /** Which way it faces. */ a: number; name: string; found: string }[]; start: { x: number; z: number; a: number } }
 export interface FireSpec extends Base { type: 'fire'; area: { x: number; z: number; r: number }; fires: number; more: number; start: { x: number; z: number; a: number } }
-export interface BalloonSpec extends Base { type: 'balloons'; area: { x: number; z: number; r: number }; count: number; gold: number }
+export interface BalloonSpec extends Base { type: 'balloons'; area: { x: number; z: number; r: number }; count: number; gold: number; /** Places to choose from, when they cannot be just anywhere. */ spots?: [number, number, number][]; /** Smaller than the usual ones. */ size?: number }
 export type JobSpec = ChaseSpec | CatchSpec | ParcelSpec | SearchSpec | InspectSpec | FireSpec | BalloonSpec;
 
 const clamp = (v: number, a = 0, b = 1) => Math.min(b, Math.max(a, v)), up = (p: { x: number; z: number }, y: number): V => ({ x: p.x, y: floorAt(p.x, p.z) + y, z: p.z }), away = (a: V, b: V) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
@@ -33,7 +33,7 @@ export abstract class Job implements Mission {
     else {
       this.time += dt; this.run(from, f, dt); if (!this.outcome && this.time >= this.spec.limit) this.late(); const left = this.spec.limit - this.time; if (!this.outcome && left < 10 && Math.ceil(left) !== Math.ceil(left + dt)) this.out.push({ sound: 'beep' });
       // After a crash it goes on from the last place where the drone was flying well.
-      if (f.flying && f.agl > 3 && (this.calm += dt) > 0.5) { this.calm = 0; if (this.world.room(f.pos) > 2.5) this.at = { x: f.pos.x, y: f.pos.y + 1, z: f.pos.z, a: f.yaw, hover: true }; }
+      const k = MAP.tight ? 0.14 : 1; if (f.flying && f.agl > 3 * k && (this.calm += dt) > 0.5) { this.calm = 0; if (this.world.room(f.pos) > 2.5 * k) this.at = { x: f.pos.x, y: f.pos.y + k * 0.7, z: f.pos.z, a: f.yaw, hover: true }; }
     }
     this.write(); return this.out;
   }
@@ -191,15 +191,15 @@ export class Fires extends Job {
 
 /** Balloons got away from a party. */
 export class Balloons extends Job {
-  readonly start: Spawn; readonly brief: string; readonly list: { x: number; y: number; z: number; gold: boolean; ph: number }[]; readonly popped: boolean[]; score = 0;
+  readonly start: Spawn; readonly brief: string; readonly list: { x: number; y: number; z: number; gold: boolean; ph: number }[]; readonly popped: boolean[]; score = 0; readonly size: number;
   constructor(protected spec: BalloonSpec, world: World, seed: number) {
-    super(spec, world); const r = rng(seed); this.list = []; const A = spec.area; for (let i = 0; i < 900 && this.list.length < Math.min(44, spec.count); i++) { const a = r() * 6.283, q = 8 + Math.sqrt(r()) * (A.r - 8), x = A.x + Math.cos(a) * q, z = A.z + Math.sin(a) * q, y = floorAt(x, z) + 2.5 + r() * 11; if (world.room({ x, y, z }) < 2.4 || this.list.some((b) => away(b, { x, y, z }) < 5)) continue; this.list.push({ x, y, z, gold: this.list.length < spec.gold, ph: r() * 6.28 }); }
+    super(spec, world); const r = rng(seed); this.list = []; const A = spec.area; this.size = spec.size ?? 1; if (spec.spots) for (const l = [...spec.spots]; l.length && this.list.length < spec.count; ) { const [x, y, z] = l.splice(Math.floor(r() * l.length), 1)[0]; this.list.push({ x, y, z, gold: this.list.length < spec.gold, ph: r() * 6.28 }); } else for (let i = 0; i < 900 && this.list.length < Math.min(44, spec.count); i++) { const a = r() * 6.283, q = 8 + Math.sqrt(r()) * (A.r - 8), x = A.x + Math.cos(a) * q, z = A.z + Math.sin(a) * q, y = floorAt(x, z) + 2.5 + r() * 11; if (world.room({ x, y, z }) < 2.4 || this.list.some((b) => away(b, { x, y, z }) < 5)) continue; this.list.push({ x, y, z, gold: this.list.length < spec.gold, ph: r() * 6.28 }); }
     this.popped = this.list.map(() => false); this.start = { x: A.x, y: 0, z: A.z, a: 0, hover: false }; this.brief = `${this.list.length} balloons escaped. Fly into them before time is up. Gold ones count three times`;
   }
   /** They sway and slowly rise. */
-  place(i: number, t: number): V { const b = this.list[i]; return { x: b.x + Math.sin(t * 0.5 + b.ph) * 0.8, y: b.y + t * 0.035 + Math.sin(t * 0.9 + b.ph * 2) * 0.35, z: b.z + Math.cos(t * 0.43 + b.ph) * 0.8 }; }
+  place(i: number, t: number): V { const b = this.list[i], k = this.size; return { x: b.x + Math.sin(t * 0.5 + b.ph) * 0.8 * k, y: b.y + (this.spec.spots ? 0 : t * 0.035) + Math.sin(t * 0.9 + b.ph * 2) * 0.35 * k, z: b.z + Math.cos(t * 0.43 + b.ph) * 0.8 * k }; }
   protected run(from: Vector3, f: Flying) {
-    this.list.forEach((b, i) => { if (this.popped[i]) return; const p = this.place(i, this.time), q = f.pos, dx = q.x - from.x, dy = q.y - from.y, dz = q.z - from.z, l = dx * dx + dy * dy + dz * dz, t = l ? clamp(((p.x - from.x) * dx + (p.y - from.y) * dy + (p.z - from.z) * dz) / l) : 0; if (away(p, { x: from.x + dx * t, y: from.y + dy * t, z: from.z + dz * t }) > 1.05) return; this.popped[i] = true; this.score += b.gold ? 3 : 1; this.out.push({ sound: 'pop', k: b.gold ? 1 : 0, split: b.gold ? '+3' : '+1', good: true }); });
+    this.list.forEach((b, i) => { if (this.popped[i]) return; const p = this.place(i, this.time), q = f.pos, dx = q.x - from.x, dy = q.y - from.y, dz = q.z - from.z, l = dx * dx + dy * dy + dz * dz, t = l ? clamp(((p.x - from.x) * dx + (p.y - from.y) * dy + (p.z - from.z) * dz) / l) : 0; if (away(p, { x: from.x + dx * t, y: from.y + dy * t, z: from.z + dz * t }) > 1.05 * this.size) return; this.popped[i] = true; this.score += b.gold ? 3 : 1; this.out.push({ sound: 'pop', k: b.gold ? 1 : 0, split: b.gold ? '+3' : '+1', good: true }); });
     if (this.popped.every(Boolean)) this.finish('Every single one!');
   }
   private finish(title: string) { const s = this.score; this.end(this.spec.goals.filter((g) => s >= g).length, title, this.done(), s, 'high', (v) => `${v} points`); }

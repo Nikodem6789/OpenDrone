@@ -4,6 +4,7 @@ import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeom
 import { Grass } from './grass';
 import { Trees } from './trees';
 import { buildBuildings } from './buildings';
+import { buildParts } from './parts';
 import { buildLand, groundColor, strata } from './ground';
 import { CloudView } from './clouds';
 import { PlaneView } from './planes';
@@ -38,6 +39,8 @@ export class WorldView {
   private trees: Trees; private far: FarShade; private grass: Grass | null = null; private flakes: Flakes | null = null;
   private course = new T.Group(); private hoops: T.Mesh[] = []; private stars: T.InstancedMesh | null = null;
   private sunDir = new T.Vector3(...L.MAP.look.sunDir).normalize();
+  /** How far the sharp shadows reach. In a house they are much finer. */
+  private get reach() { return L.MAP.tight ? Math.min(this.detail.reach, 24) : this.detail.reach; }
   /** A soft dark spot under the drone, for devices without sharp shadows. */
   readonly blob: T.Mesh;
 
@@ -45,14 +48,14 @@ export class WorldView {
     this.people = people; const s = this.scene, k = L.MAP.look, d = detail, raw = (c: number, v: T.Vector3) => v.set((c >> 16) / 255, ((c >> 8) & 255) / 255, (c & 255) / 255);
     raw(k.horizon, look.skyLow.value); raw(k.zenith, look.skyHigh.value); raw(k.sun, look.sunTint.value); look.sunWay.value.copy(this.sunDir); look.haze.value.set(k.haze, 0); shadowStyle(d.world, d.soft);
     s.add(new T.HemisphereLight(...k.ambient)); this.sun.color.set(k.sun); this.sun.intensity = k.sunPower; this.sun.castShadow = d.shadow > 0;
-    this.sun.shadow.mapSize.set(d.shadow || 16, d.shadow || 16); Object.assign(this.sun.shadow.camera, { left: -d.reach, right: d.reach, top: d.reach, bottom: -d.reach, near: 10, far: 420 });
-    this.sun.shadow.bias = -0.0006; this.sun.shadow.normalBias = 0.12 + d.reach * 0.0016; this.sun.shadow.radius = d.shadow > 3000 ? 1.6 : 1.1; s.add(this.sun, this.sun.target);
+    this.sun.shadow.mapSize.set(d.shadow || 16, d.shadow || 16); const reach = this.reach, tight = L.MAP.tight; Object.assign(this.sun.shadow.camera, { left: -reach, right: reach, top: reach, bottom: -reach, near: tight ? 130 : 10, far: tight ? 250 : 420 });
+    this.sun.shadow.bias = tight ? -0.0004 : -0.0006; this.sun.shadow.normalBias = tight ? 0.02 : 0.12 + reach * 0.0016; this.sun.shadow.radius = d.shadow > 3000 ? 1.6 : 1.1; s.add(this.sun, this.sun.target);
 
     const add = (g: T.BufferGeometry | T.BufferGeometry[], m: T.Material, cast = true) => this.mesh(g, m, cast);
     this.buildSky();
     const land = buildLand(d.surface); s.add(...land.land, land.far); if (land.water) s.add(land.water);
     this.buildRoads(); this.lamps = buildBuildings(buildings, add); this.trees = new Trees(trees, d.samples > 0, d.trees, d.surface ? 215 : 300); s.add(this.trees.root);
-    this.buildObstacles(); this.buildSites(); this.buildPeople(); s.add(this.zones, this.course);
+    this.buildObstacles(); this.buildSites(); if (L.MAP.parts.length) buildParts(L.MAP.parts, L.MAP.rooms, add, d); this.buildPeople(); s.add(this.zones, this.course);
     if (L.MAP.id === 'valley') this.field = buildAirport(s, add, false); this.planes = new PlaneView(L.MAP.id, L.MAP.id === 'valley' ? L.terrain(0, AIRPORT.z) + 0.1 : 0, k.stars > 0); s.add(this.planes.root);
     if (k.grass && d.grass) { this.grass = new Grass((x, z, c) => groundColor(x, z, L.terrain(x, z), c), d.grass); s.add(this.grass.mesh); }
 
@@ -67,7 +70,7 @@ export class WorldView {
     this.finish(s); this.far = new FarShade(d.world); this.bake(renderer);
   }
   /** Draws what is drawn only once: the reflections and the shadows of the map. Needed again when the graphics chip has lost its memory. */
-  bake(renderer: T.WebGLRenderer) { this.buildReflections(renderer); noShade(); this.far.draw(renderer, this.scene, this.sunDir, L.MAP.sea ? 420 : 760); }
+  bake(renderer: T.WebGLRenderer) { this.buildReflections(renderer); noShade(); this.far.draw(renderer, this.scene, this.sunDir, L.MAP.tight ? (this.detail.shadow ? 420 : 64) : L.MAP.sea ? 420 : 760); }
   /** Gives every material the shared light and haze. Weak devices also get a simpler kind of material. */
   finish(root: T.Object3D) {
     const plain = new Map<T.Material, T.Material>(), simple = this.detail.surface === 0;
@@ -323,7 +326,7 @@ export class WorldView {
   setRun(run: Run | null) {
     free(this.course); this.course.clear(); this.hoops = []; this.stars = null;
     if (run?.mode === 'race') run.course.forEach((g, i) => {
-      const last = i === run.course.length - 1, o = new T.Mesh(new T.TorusGeometry(g.r, 0.16, 10, 56), new T.MeshStandardMaterial({ color: 0x101418, emissive: last ? 0xffc82e : 0x18c8ff, transparent: true })), y = L.terrain(g.x, g.z) + g.y;
+      const last = i === run.course.length - 1, o = new T.Mesh(new T.TorusGeometry(g.r, Math.min(0.16, g.r * 0.06), 10, 56), new T.MeshStandardMaterial({ color: 0x101418, emissive: last ? 0xffc82e : 0x18c8ff, transparent: true })), y = L.terrain(g.x, g.z) + g.y;
       o.position.set(g.x, y, g.z); o.rotation.y = -g.a; this.course.add(o); this.hoops.push(o);
     });
     this.course.traverse((o) => (o.userData.moves = true));
@@ -336,7 +339,7 @@ export class WorldView {
   }
   private showRun(run: Run, time: number) {
     this.hoops.forEach((o, i) => { const m = o.material as T.MeshStandardMaterial, next = i === run.next; o.visible = i >= run.next && i < run.next + 4; m.emissiveIntensity = next ? 2.6 + Math.sin(time * 6) * 0.7 : 0.7; m.opacity = next ? 1 : 0.55; });
-    if (this.stars) { const m = new T.Matrix4(); run.stars.forEach((s, i) => this.stars!.setMatrixAt(i, m.makeRotationY(time * 2 + i).setPosition(s.x, s.y + Math.sin(time * 2 + i * 2) * 0.12, s.z))); this.stars.instanceMatrix.needsUpdate = true; }
+    if (this.stars) { const m = new T.Matrix4(), big = new T.Vector3().setScalar(L.MAP.tight ? 0.2 : 1); run.stars.forEach((s, i) => this.stars!.setMatrixAt(i, m.makeRotationY(time * 2 + i).scale(big).setPosition(s.x, s.y + Math.sin(time * 2 + i * 2) * 0.12 * big.x, s.z))); this.stars.instanceMatrix.needsUpdate = true; }
   }
   /** Frees the graphics memory when you move to another map. */
   dispose() {
@@ -353,7 +356,7 @@ export class WorldView {
     look.clock.value = time; look.breeze.value = Math.min(2.2, 0.35 + wind.length() * 0.16); this.grass?.update(eye); this.flakes?.update(dt, wind); this.trees.update(eye); if (run) this.showRun(run, time);
     this.puffs.update(eye, dt, wind); this.fogged += (this.inCloud(eye) - this.fogged) * Math.min(1, dt * 4); look.haze.value.y = this.fogged ** 2 * 0.075;
     // The shadow picture moves in whole pixels, otherwise shadow edges would crawl.
-    const step = (this.detail.reach * 2) / Math.max(1, this.detail.shadow), R = new T.Vector3(0, 1, 0).cross(this.sunDir).normalize(), U = this.sunDir.clone().cross(R), at = focus.clone();
+    const step = (this.reach * 2) / Math.max(1, this.detail.shadow), R = new T.Vector3(0, 1, 0).cross(this.sunDir).normalize(), U = this.sunDir.clone().cross(R), at = focus.clone();
     if (this.detail.shadow) { const a = focus.dot(R), b = focus.dot(U); at.addScaledVector(R, Math.round(a / step) * step - a).addScaledVector(U, Math.round(b / step) * step - b); }
     this.sun.target.position.copy(at); this.sun.position.copy(at).addScaledVector(this.sunDir, 190);
     this.rotors.forEach((g, i) => { const { hub, tips } = bladeTips(i, time); g.position.set(...hub); g.rotation.z = -Math.atan2(tips[0][0] - hub[0], tips[0][1] - hub[1]); });

@@ -41,8 +41,8 @@ export class Grass {
       if (cx === this.cell[i * 2] && cz === this.cell[i * 2 + 1]) continue;
       this.cell[i * 2] = cx; this.cell[i * 2 + 1] = cz; moved = true;
       const x = d.x + cx * SPAN, z = d.z + cz * SPAN, bare = Math.hypot(x, z) < 0.85 || L.roadD(x, z) < 0.4 || L.lakeD(x, z) < 1.12 || L.FRAMES.some((f) => Math.abs(x - f.x) < L.FRAME.w / 2 && Math.abs(z - f.z) < L.FRAME.d / 2) || (this.strip && paved(x, z, 0.5))
-        || (L.MAP.sea && L.terrain(x, z) < 3.4) || (L.MAP.id === 'city' && z < -44 && z > -450 && Math.abs(x) < 262);
-      this.mesh.setMatrixAt(i, m.compose(p.set(x, L.terrain(x, z) - 0.02, z), q.setFromAxisAngle(Y, d.a), s.setScalar(bare ? 0 : d.s)));
+        || L.MAP.bare?.(x, z) || (L.MAP.sea && L.terrain(x, z) < 3.4) || (L.MAP.id === 'city' && z < -44 && z > -450 && Math.abs(x) < 262);
+      this.mesh.setMatrixAt(i, m.compose(p.set(x, L.terrain(x, z) - 0.02, z), q.setFromAxisAngle(Y, d.a), s.setScalar(bare ? 0 : d.s * (L.MAP.tight ? 0.34 : 1))));
       this.mesh.setColorAt(i, this.tint(x, z, c));
     }
     if (moved) { this.mesh.instanceMatrix.needsUpdate = true; this.mesh.instanceColor!.needsUpdate = true; }

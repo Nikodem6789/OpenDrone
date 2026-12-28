@@ -7,11 +7,11 @@ import { dress } from './look';
 import { M, canvasTexture } from './tools';
 
 type Spot = [T.Vector3, T.Vector3];
-interface Card { p: T.Vector3; q: T.Quaternion; w: number; h: number; n: T.Vector3 }
+export interface Card { p: T.Vector3; q: T.Quaternion; w: number; h: number; n: T.Vector3 }
 const Y = new T.Vector3(0, 1, 0);
 
 /** Flat leaf cards lit as if they were one round shape. */
-function cards(list: Card[]) {
+export function cards(list: Card[]) {
   const pos: number[] = [], nor: number[] = [], uv: number[] = [], idx: number[] = [], v = new T.Vector3();
   for (const k of list) {
     const b = pos.length / 3;

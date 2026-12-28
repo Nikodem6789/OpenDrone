@@ -2,8 +2,11 @@
 import { fbm, noise, rng, segDist, smooth } from './noise';
 import { CIRCLE, inZone, type Zone } from './zones';
 import { AIRPORT } from './traffic';
+import type { Part } from './parts';
+import { works } from './works';
+import { house } from './house';
 
-export type MapId = 'valley' | 'city' | 'canyon' | 'island' | 'peak';
+export type MapId = 'valley' | 'city' | 'canyon' | 'island' | 'peak' | 'works' | 'house';
 export interface Building {
   x: number; z: number; w: number; d: number; h: number; roof: number; color: number;
   /** The airport draws its own buildings. The shape says what the drone can hit. */ own?: 'hall' | 'tower' | 'hangar';
@@ -15,8 +18,10 @@ export interface Block { x: number; y: number; z: number; w: number; h: number; 
 export interface Arch { x: number; z: number; a: number; span: number; h: number; r: number }
 export interface Spire { x: number; z: number; r: number; h: number; kind: 'rock' | 'ice' | 'lighthouse' }
 /** An opening worth points: an ellipse for arches, a rectangle for the rest. y0 is above the ground. */
-export interface Gap { x: number; z: number; a: number; y0: number; rx: number; ry: number; arch: boolean; name: string }
+export interface Gap { x: number; z: number; a: number; y0: number; rx: number; ry: number; arch: boolean; name: string; /** It lies flat, and you fall through it. */ down?: boolean }
 export interface Spot { x: number; z: number }
+/** A room and what lights it: lamps, and windows with the way they face into the room. */
+export interface Room { box: [x0: number, x1: number, y0: number, y1: number, z0: number, z1: number]; lights: { x: number; y: number; z: number; color: number; power: number; way?: [number, number] }[]; /** Share of the daylight that gets in everywhere. */ day: number }
 export interface Lesson { x: number; z: number; r: number; title: string; text: string }
 /** x1 z1 x2 z2 width. Roads narrower than 5 m are footpaths. */
 export type Road = [number, number, number, number, number];
@@ -47,11 +52,17 @@ export interface MapDef {
   turbines: { x: number; z: number; h: number; blade: number }[];
   frames: Spot[]; tunnels: Spot[]; arches: Arch[]; spires: Spire[]; blocks: Block[]; gaps: Gap[]; roads: Road[];
   cars: [number, number, number][]; lessons: Lesson[];
+  /** Everything that is built from boxes, pipes and rods. Heights are absolute, so the ground below should be level. */
+  parts: Part[]; /** Rooms, as x0, x1, y0, y1, z0, z1: no wind in there, and light from lamps and windows. */ rooms: Room[];
+  /** Small and full of things: closer shadows, a closer camera, shorter grass. */ tight?: boolean;
+  /** Radius of the race rings, and how fast they can be flown compared with open country. */ ring?: number; pace?: number;
+  /** Where nothing grows. */ bare?(x: number, z: number): boolean;
+  /** Good places for stars. Without them they turn up anywhere. */ spots?: [number, number, number][];
   buildings(): Building[];
   trees(add: (x: number, z: number, kind: Tree['kind'], size?: number) => void, r: () => number): void;
   people(walk: (ax: number, az: number, bx: number, bz: number) => void, r: () => number): void;
 }
-const none = { sea: false, lake: null, gates: [], poles: [], cranes: [], masts: [], pylons: [], turbines: [], frames: [], tunnels: [], arches: [], spires: [], blocks: [], gaps: [], roads: [], cars: [], lessons: [], buildings: () => [], people: () => {} };
+const none = { sea: false, lake: null, gates: [], poles: [], cranes: [], masts: [], pylons: [], turbines: [], frames: [], tunnels: [], arches: [], spires: [], blocks: [], gaps: [], roads: [], cars: [], lessons: [], parts: [], rooms: [], buildings: () => [], people: () => {} };
 const DAY: Look = {
   horizon: 0x8cadc7, zenith: 0x17408f, clouds: { count: 88, base: 330, size: 150, tall: 1 }, haze: 2500, stars: 0, sun: 0xfff0d8, sunPower: 3.7, sunDir: [0.55, 0.62, 0.4], ambient: [0xcfe4ff, 0x5b6640, 0.75],
   floor: 0x4d5f38, water: 0x1f5566, grass: true,
@@ -69,6 +80,7 @@ const level = (q: Zone, pad: number, x: number, z: number) => q.shape === 'rect'
   ? 1 - smooth(0, pad, Math.max(Math.abs(x - q.x) - q.hw, Math.abs(z - q.z) - q.hd))
   : 1 - smooth(q.r * 0.75, q.r + pad, Math.hypot(x - q.x, z - q.z));
 /** Woods on the hills around a map: thick patches with clearings between them. */
+export type Woods = typeof woods;
 const woods = (add: (x: number, z: number, kind: Tree['kind'], size?: number) => void, r: () => number, n: number, from: number, to: number, pines: number) => {
   for (let i = 0; i < n; i++) { const a = r() * 6.283, q = Math.sqrt(from * from + r() * (to * to - from * from)), x = Math.cos(a) * q, z = Math.sin(a) * q, k = noise(x / 130 + 31, z / 130) * 0.7 + noise(x / 37, z / 37 + 9) * 0.3; if (k > 0.47) add(x, z, r() < pines + (k > 0.62 ? 0.25 : -0.15) ? 'pine' : 'leaf', 0.85 + r() * 0.5); }
 };
@@ -230,6 +242,6 @@ const peak: MapDef = {
   people(walk, r) { for (let i = 0; i < 12; i++) { const x = -50 + r() * 90; walk(x, -555 + (r() - 0.5) * 2, x + 24, -555); } },
 };
 
-export const MAPS: MapDef[] = [valley, city, canyon, island, peak];
+export const MAPS: MapDef[] = [valley, city, canyon, island, peak, { ...none, ...works(woods) }, { ...none, ...house(woods) }];
 export const mapDef = (id: string) => MAPS.find((m) => m.id === id) ?? valley;
 export { inZone, segDist };

@@ -4,7 +4,7 @@ import type { MapId } from './sim/maps';
 import type { GateKind, Track, TrackGate, V, Way } from './sim/track';
 
 // These lists are part of the format. Only ever add to the end.
-const MAPS: MapId[] = ['valley', 'city', 'canyon', 'island', 'peak'], CRAFTS: CraftId[] = ['atom', 'mini4', 'mavic4', 'neo', 'avata2', 'fpv', 'racer', 'whoop'], KINDS: GateKind[] = ['square', 'ring', 'dive', 'flag'];
+const MAPS: MapId[] = ['valley', 'city', 'canyon', 'island', 'peak', 'works', 'house'], CRAFTS: CraftId[] = ['atom', 'mini4', 'mavic4', 'neo', 'avata2', 'fpv', 'racer', 'whoop'], KINDS: GateKind[] = ['square', 'ring', 'dive', 'flag'];
 const VERSION = 1, clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v)), TURN = Math.PI * 2;
 
 /** One flown race: who, how long, the time at every gate, and where the drone was at regular moments. */

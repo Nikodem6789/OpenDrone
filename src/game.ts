@@ -37,7 +37,7 @@ import { makeJob } from './sim/jobs';
 import { makeLesson } from './sim/school';
 import type { World } from './sim/mission';
 import { flownOf, keepRun } from './tracks';
-import { pipes } from './sim/track';
+import { scaleOf, pipes } from './sim/track';
 import type { Quad } from './sim/craft';
 import type { Event } from './sim/events';
 import { viewOf } from './render/scenery';
@@ -183,7 +183,7 @@ export class Game {
     this.referee = new Referee(); this.violations = []; this.over = null; this.wreck = 0; this.paused = false; this.armed = false; this.unlock = 0; this.fallen = null; this.jolt = 0; this.lookDown = false; this.glance.set(0, 0); this.dead = false; this.power = new PowerLog();
     this.zoom = 1; this.flightTime = 0; this.travelled = 0; this.gate = 0; this.lowWarned = 0; this.trickCount = 0; this.counted = false; this.spin = 0; this.acc = 0;
     this.seen.clear(); this.chase.set(0, L.terrain(0, 0) + 2.4, 6);
-    const mode = plan.mode; this.run = mode === 'free' || mode === 'event' ? null : new Run(mode, L.COURSE, () => this.placeStar()); this.stage2(plan.event);
+    const mode = plan.mode; this.taken = []; this.run = null; this.run = mode === 'free' || mode === 'event' ? null : new Run(mode, L.COURSE, () => this.placeStar(), L.MAP.tight ? 0.55 : 1.9); this.stage2(plan.event);
     if (this.ghostModel) { free(this.ghostModel); this.ghostModel.removeFromParent(); } this.ghostModel = null; this.path = []; this.ghost = mode === 'race' ? loadGhost(plan.map, this.craft.id) : null;
     if (this.ghost) { const m = craftModel(this.craft.id, null).root, see = new T.MeshBasicMaterial({ color: 0x9fe8ff, transparent: true, opacity: 0.32, depthWrite: false }); m.traverse((o) => { if (o instanceof T.Mesh) { o.material = see; o.castShadow = false; } }); m.visible = false; this.ghostModel = m; this.view.scene.add(m); }
     this.view.setRun(this.run);
@@ -202,7 +202,7 @@ export class Game {
     if (e) { this.mission = e.kind === 'lesson' ? makeLesson(e.spec, this.world) : e.kind === 'job' ? makeJob(e.spec, this.world, e.map) : e.kind === 'build' ? new Builder(e.map, (p) => { const n = this.colliders.nearest([p.x, p.y, p.z]); return n ? n.d : 20; }, e.old) : new Race(e.track, this.craft as Quad, e.kind === 'race' ? e.field ?? fieldFor(e) : { pilots: [], marks: [], band: 0, seed: 1, ghosts: e.ghosts.map((g) => ({ name: g.name, color: g.color, way: new Trace(g.run) })) }); if (e.kind === 'race' || e.kind === 'trial') from = { x: this.mission.start.x - Math.sin(this.mission.start.a) * 5 + Math.cos(this.mission.start.a) * 5.5, z: this.mission.start.z + Math.cos(this.mission.start.a) * 5 + Math.sin(this.mission.start.a) * 5.5 }; }
     // You stand next to the start with your controller.
     const dy = L.terrain(from.x, from.z) - L.terrain(HOME.x, HOME.z); Object.assign(L.PILOT, from); this.view.pilot.position.set(from.x - HOME.x, dy, from.z - HOME.z);
-    const M = this.mission; this.colliders.setExtra(M instanceof Race ? M.track.gates.flatMap((g) => pipes(g).map(({ a, b }) => ({ t: 'rod' as const, a: [a.x, a.y, a.z] as [number, number, number], b: [b.x, b.y, b.z] as [number, number, number], r: 0.09, label: g.kind === 'flag' ? 'a flag' : 'a gate' }))) : (M?.solids ?? []).map((q) => ({ t: 'rod' as const, a: [q.a.x, q.a.y, q.a.z] as [number, number, number], b: [q.b.x, q.b.y, q.b.z] as [number, number, number], r: q.r, label: q.label })));
+    const M = this.mission; this.colliders.setExtra(M instanceof Race ? M.track.gates.flatMap((g) => pipes(g).map(({ a, b }) => ({ t: 'rod' as const, a: [a.x, a.y, a.z] as [number, number, number], b: [b.x, b.y, b.z] as [number, number, number], r: 0.09 * Math.min(1, scaleOf(M.track) * 2), label: g.kind === 'flag' ? 'a flag' : 'a gate' }))) : (M?.solids ?? []).map((q) => ({ t: 'rod' as const, a: [q.a.x, q.a.y, q.a.z] as [number, number, number], b: [q.b.x, q.b.y, q.b.z] as [number, number, number], r: q.r, label: q.label })));
     if (!M) return; this.scenery = viewOf(M, this.detail, Math.max(0.5, this.craft.size), (o) => this.view.finish(o), e!); this.thermal = false; if (this.scenery) { this.view.finish(this.scenery.root); this.view.scene.add(this.scenery.root); } this.place(M.start); this.armed = true;
   }
   /** Puts the drone somewhere, standing or hovering, with everything else at rest. */
@@ -238,8 +238,12 @@ export class Game {
       this.over = { kind: 'finish', title: won.title, detail: won.text, lesson: '', strikes: [], won }; this.wreck = 1.6; saveStats();
     }
   }
+  private taken: Star[] = [];
   /** A free spot for a star: in the open, above dry land or water, within reach of the drone. */
   private placeStar(): Star {
+    const list = L.MAP.spots; if (list) { // chosen places, and never one that has a star already or is right in front of you
+      const taken = this.taken = this.taken.filter((s) => this.run?.stars.includes(s) ?? true), far = L.MAP.tight ? 2.5 : 9, room = list.filter(([x, y, z]) => !taken.some((s) => s.x === x && s.y === y && s.z === z) && Math.hypot(x - this.pos.x, y - this.pos.y, z - this.pos.z) > far), [x, y, z] = room[Math.floor(Math.random() * room.length)] ?? list[0], s = { x, y, z }; taken.push(s); return s;
+    }
     const reach = 25 + this.craft.pace * 7;
     for (let i = 0; i < 60; i++) {
       const a = Math.random() * 6.283, d = 10 + Math.sqrt(Math.random()) * reach, x = Math.cos(a) * d, z = Math.sin(a) * d, y = Math.max(L.terrain(x, z), L.WATER_Y) + 2.5 + Math.random() * 11;
@@ -376,7 +380,7 @@ export class Game {
   }
 
   private score(r: Run): Result {
-    const value = r.mode === 'race' ? r.time : r.mode === 'tricks' ? this.tricks.score : r.count, t = targets(r.mode, r.course, this.craft.pace), old = bestOf(r.mode, plan.map, this.craft.id);
+    const value = r.mode === 'race' ? r.time : r.mode === 'tricks' ? this.tricks.score : r.count, t = targets(r.mode, r.course, this.craft.pace * (L.MAP.pace ?? 1)), old = bestOf(r.mode, plan.map, this.craft.id);
     const counted = !plan.unbreakable && !isTuned(this.setup), won: Medal = counted ? medal(r.mode, value, t) : 0, isBest = counted && record(r.mode, plan.map, this.craft.id, value, won), d = daily();
     const isDaily = counted && won >= 2 && !d.done && d.mode === r.mode && d.map === plan.map && d.craft === this.craft.id;
     if (isDaily) { stats.daily = d.day; stats.dailies++; }
@@ -425,7 +429,7 @@ export class Game {
     // Put back in the air, the drone waits a moment. With a real throttle it waits until that is up.
     if (this.hold > 0) { this.hold -= dt; if (this.isFpv && this.input.low && plan.acro && this.fpv.wanted(this.sticks.throttle) < 7) this.hold = Math.max(this.hold, 0.05); return; }
     const p = this.pos, t = this.time, from = p.clone(), planes = this.view.planes.list, S = this.senses;
-    this.rough = Math.max(plan.mode === 'free' || !this.rulesOn ? wake(planes, p.x, p.y, p.z) : 0, this.cloudy * 0.4); blow(this.wind, this.gust, t, p, this.agl, plan.wind, this.rough); this.scrapes *= Math.exp(-dt * 14);
+    this.rough = Math.max(plan.mode === 'free' || !this.rulesOn ? wake(planes, p.x, p.y, p.z) : 0, this.cloudy * 0.4); blow(this.wind, this.gust, t, p, this.agl, L.roomAt(p.x, p.y, p.z) ? 0 : plan.wind, this.rough); this.scrapes *= Math.exp(-dt * 14);
     const support = this.colliders.support(p.x, p.y, p.z), water = L.isWater(p.x, p.z), ground = water ? Math.max(support, L.WATER_Y) : support;
 
     if (this.fallen) { this.lie(dt, water); return; }
@@ -589,7 +593,7 @@ export class Game {
   showHome() { this.running = false; this.reset(); this.view.setRun(null); this.view.setRegion(null); this.view.nextGate(-1); this.homeT = 0; }
   private homeT = 0;
   home(dt: number, still: boolean, side: number, high = false) {
-    this.homeT += dt; this.time += dt; const t = still ? 0 : this.homeT, [y, turn, dip] = ({ valley: [9, 0.35, 0.09], city: [30, 0.1, 0.09], canyon: [15, 0.12, 0.09], island: [17, -0.35, 0.09], peak: [8, 2.9, 0.09] } as const)[plan.map];
+    this.homeT += dt; this.time += dt; const t = still ? 0 : this.homeT, [y, turn, dip] = ({ valley: [9, 0.35, 0.09], city: [30, 0.1, 0.09], canyon: [15, 0.12, 0.09], island: [17, -0.35, 0.09], peak: [8, 2.9, 0.09], works: [11, 0.5, 0.09], house: [2.3, 0.3, 0.06] } as const)[plan.map];
     const m = this.model, size = Math.max(0.55, this.craft.size), p = new T.Vector3(0, L.terrain(0, 0) + y + Math.sin(t * 1.1) * 0.02 * size, 0), a = turn + Math.sin(t * 0.11) * 0.42, c = this.camera, upright = side === 0, far = 1.02 * size * (upright ? Math.max(1.1, 0.74 / c.aspect) * (c.aspect > 0.52 ? 1.12 : 1) : 1);
     this.rig.root.visible = false; this.view.pilot.visible = true;
     m.root.visible = true; m.root.position.copy(p); m.root.quaternion.setFromEuler(new T.Euler(Math.sin(t * 0.9) * 0.03, a + 2.45, Math.sin(t * 0.7) * 0.05, 'YXZ')); if (m.gimbal) m.gimbal.rotation.x = 0; m.spin(1, dt); m.lights.forEach((l) => (l.emissiveIntensity = 2.5));
@@ -736,8 +740,14 @@ export class Game {
 
   /** Draws another scene, like the workbench, with the same picture quality. */
   draw(scene: T.Scene, camera: T.PerspectiveCamera, exposure: number) { this.renderer.toneMappingExposure = exposure; this.stage.render(scene, camera, this.detail); }
-  render() { this.renderer.toneMappingExposure = 0.62 * this.exposure; this.stage.render(this.view.scene, this.camera, this.detail, this.isFpv && this.seat === 'first' && this.running && !this.over && !this.dead && !this.replay ? 0.16 : 0, this.thermal && this.seat === 'first' && !this.replay); }
+  render() { this.renderer.toneMappingExposure = 0.62 * this.exposure * this.adapted(); this.stage.render(this.view.scene, this.camera, this.detail, this.isFpv && this.seat === 'first' && this.running && !this.over && !this.dead && !this.replay ? 0.16 : 0, this.thermal && this.seat === 'first' && !this.replay); }
 
+  /** Cameras turn up the brightness indoors, and need a moment for it. */
+  private bright = 1; private brightAt = 0;
+  private adapted() {
+    if (!L.MAP.rooms.length) return 1; const c = this.camera.position, now = performance.now(), dt = Math.min(0.1, (now - this.brightAt) / 1000), inside = L.roomAt(c.x, c.y, c.z); this.brightAt = now;
+    this.bright += ((inside ? 1.55 : 1) - this.bright) * (1 - Math.exp(-dt * 2.6)); return this.bright;
+  }
   /** Where the drone is drawn. Physics runs in fixed steps, so the picture shows a point between the last two and never stutters. */
   private at = new T.Vector3(); private atQ = new T.Quaternion(); private atYaw = 0; private was = new T.Vector3(); private wasQ = new T.Quaternion(); private wasYaw = 0;
   private between() {
@@ -759,19 +769,21 @@ export class Game {
     } else if (this.thirdPerson) {
       const back = 1.35 * size, yaw = this.atYaw, want = new T.Vector3(p.x - Math.sin(yaw) * back, p.y + 0.45 * size, p.z + Math.cos(yaw) * back);
       if (!this.over) this.chase.lerp(want, 1 - Math.exp(-dt * 10)); const lag = (this.isFpv ? 2.2 : 1.2) * size; if (this.chase.distanceTo(want) > lag) this.chase.copy(want).addScaledVector(this.chase.clone().sub(want).normalize(), lag);
-      const floor = L.terrain(this.chase.x, this.chase.z) + 0.25; c.position.copy(this.chase); if (c.position.y < floor) c.position.y = floor;
+      const floor = L.terrain(this.chase.x, this.chase.z) + 0.25; c.position.copy(this.chase); if (c.position.y < floor) c.position.y = floor; if (L.MAP.parts.length) c.position.copy(this.clear(p, c.position));
       c.up.set(0, 1, 0); c.lookAt(p.x + Math.sin(yaw) * 1.5, p.y + 0.12, p.z - Math.cos(yaw) * 1.5);
     } else if (this.seat === 'second') { this.pilotEyes(dt); }
     else { this.droneEye(c); }
     if (this.seat !== 'first' || this.crashed || this.dead) { const far = this.seat === 'second' && !this.watching ? 1 - 0.35 * Math.min(1, Math.max(0, p.distanceTo(this.eyes) - 15) / 90) * (1 - this.down) : 1; c.fov = (2 * Math.atan(0.52 * far * (this.seat === 'second' && c.aspect < 1 ? 1.25 : 1))) / DEG; }
-    this.rig.root.visible = this.seat === 'second' && !this.watching; this.view.pilot.visible = !this.rig.root.visible; c.near = this.seat === 'second' && !this.watching ? 0.05 : this.seat === 'first' && !this.watching ? 0.08 : 0.15; c.updateProjectionMatrix();
+    this.rig.root.visible = this.seat === 'second' && !this.watching; this.view.pilot.visible = !this.rig.root.visible; c.near = L.MAP.tight ? 0.035 : this.seat === 'second' && !this.watching ? 0.05 : this.seat === 'first' && !this.watching ? (this.craft.size < 0.5 ? 0.05 : 0.08) : 0.15; c.updateProjectionMatrix();
   }
+  /** Degrees the camera looks up. In a house you fly slowly, so it looks up less, or you would only see the ceiling. */
+  get tilt() { return settings.camTilt * (L.MAP.tight ? 0.4 : 1); }
   /** Puts a camera where the drone's own camera is. */
   private droneEye(c: T.PerspectiveCamera) {
     const p = this.at, zoom = this.zoom; c.up.set(0, 1, 0);
     if (this.isFpv) {
-      c.quaternion.copy(this.atQ).multiply(new T.Quaternion().setFromAxisAngle(new T.Vector3(1, 0, 0), settings.camTilt * DEG));
-      c.position.set(0, 0.06, -0.085).applyQuaternion(this.atQ).add(p); if (this.fallen) c.position.y = Math.max(c.position.y, L.terrain(c.position.x, c.position.z) + 0.14);
+      c.quaternion.copy(this.atQ).multiply(new T.Quaternion().setFromAxisAngle(new T.Vector3(1, 0, 0), this.tilt * DEG));
+      const near = Math.min(1, this.craft.size); c.position.set(0, 0.06 * near, -0.085 * near).applyQuaternion(this.atQ).add(p); if (this.fallen) c.position.y = Math.max(c.position.y, L.terrain(c.position.x, c.position.z) + 0.14);
     } else {
       // The gimbal hangs under the nose and stays level.
       c.position.set(p.x + Math.sin(this.atYaw) * 0.12, p.y + 0.055, p.z - Math.cos(this.atYaw) * 0.12);

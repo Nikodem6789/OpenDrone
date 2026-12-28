@@ -218,13 +218,15 @@ describe.each(MAPS.map((m) => [m.name, m.id] as const))('map: %s', (_, id) => {
   }));
   it('has a race with a clear line through every ring', use(() => {
     const path = [{ x: 0, y: 3, z: 0 }, ...COURSE].map(at), bad: string[] = [];
-    path.slice(1).forEach((b, i) => { const a = path[i]; for (let t = 0; t <= 1; t += 0.02) { const p = a.map((v, k) => v + (b[k] - v) * t) as [number, number, number], hit = world.hit(p, 0.6, 0) ?? (p[1] < Math.max(L.isWater(p[0], p[2]) ? L.WATER_Y : -99, terrain(p[0], p[2])) + 1 ? 'the ground' : null); if (hit) bad.push(`ring ${i + 1} at ${t.toFixed(2)}: ${hit}`); } });
+    path.slice(1).forEach((b, i) => { const a = path[i]; for (let t = 0; t <= 1; t += 0.02) { const p = a.map((v, k) => v + (b[k] - v) * t) as [number, number, number], small = (L.MAP.ring ?? 3.2) / 3.2, hit = world.hit(p, 0.6 * small, 0) ?? (p[1] < Math.max(L.isWater(p[0], p[2]) ? L.WATER_Y : -99, terrain(p[0], p[2])) + small ? 'the ground' : null); if (hit) bad.push(`ring ${i + 1} at ${t.toFixed(2)}: ${hit}`); } });
     expect(bad).toEqual([]);
   }));
   it('has openings you can fly through', use(() => {
     for (const g of L.MAP.gaps) {
+      if (g.down) { const y = terrain(g.x, g.z) + g.y0, p = (d: number) => ({ x: g.x, y: y + d, z: g.z }); expect(throughGap(g, p(0.2), p(-0.2)), g.name).toBe(true); expect(throughGap(g, p(-0.2), p(0.2)), g.name).toBe(false); expect(world.hit([g.x, y, g.z], g.rx * 0.5, 0), g.name).toBeNull(); continue; }
+      const room = Math.min(0.4, g.rx * 0.6, g.ry * 0.6), deep = room < 0.4 ? room : g.rx < 2 ? 1.5 : 6;
       const y = terrain(g.x, g.z) + g.y0 + (g.arch ? g.ry * 0.55 : 0), p = (d: number) => ({ x: g.x + Math.sin(g.a) * d, y, z: g.z - Math.cos(g.a) * d });
-      expect(throughGap(g, p(-1), p(1))).toBe(true); for (let d = -6; d <= 6; d += 0.5) { const q = p(d); expect(world.hit([q.x, q.y, q.z], 0.4, 0)).toBeNull(); }
+      expect(throughGap(g, p(-1), p(1))).toBe(true); for (let d = -deep; d <= deep; d += deep / 12) { const q = p(d); expect(world.hit([q.x, q.y, q.z], room, 0), `${g.name} at ${g.x}, ${g.z}`).toBeNull(); }
       expect(throughGap(g, { ...p(-1), y: y + 40 }, { ...p(1), y: y + 40 })).toBe(false);
     }
   }));

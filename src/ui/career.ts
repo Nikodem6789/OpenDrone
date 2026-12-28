@@ -34,7 +34,7 @@ export function outline(t: Track, marks = false) {
 }
 
 /** Titles you earn with stars. */
-const RANKS: [number, string][] = [[0, 'Rookie'], [6, 'Club pilot'], [14, 'Racer'], [24, 'Pro'], [36, 'Ace'], [45, 'Legend']];
+const RANKS: [number, string][] = [[0, 'Rookie'], [8, 'Club pilot'], [22, 'Racer'], [42, 'Pro'], [68, 'Expert'], [98, 'Ace'], [130, 'Legend']];
 const rank = (n: number) => { const i = RANKS.filter(([k]) => n >= k).length - 1; return { name: RANKS[i][1], from: RANKS[i][0], next: RANKS[i + 1] ?? null }; };
 const need = (n: number) => `${n} star${n === 1 ? '' : 's'}`;
 

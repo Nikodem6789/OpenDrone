@@ -6,13 +6,13 @@ export interface V { x: number; y: number; z: number }
 /** ring and square stand upright, dive lies flat and you drop through it, flag is a pole you fly around. */
 export type GateKind = 'ring' | 'square' | 'dive' | 'flag';
 /** y is the height of its middle above the ground or water, r half its width, a the heading you fly through it. turn: the pole of a flag stays on your right (1) or on your left (-1). */
-export interface TrackGate { kind: GateKind; x: number; y: number; z: number; r: number; a: number; turn: 1 | -1 }
+export interface TrackGate { kind: GateKind; x: number; y: number; z: number; r: number; a: number; turn: 1 | -1; /** It hangs in a door, a window or in the air, without legs. */ bare?: boolean }
 /** A point only the rivals steer by, to get around something between two gates. Heights work as for gates. */
 export interface Via { before: number; x: number; y: number; z: number }
 export interface Track { id: string; name: string; map: MapId; laps: number; /** The last gate leads back to the first. */ loop: boolean; start: { x: number; z: number; a: number }; gates: TrackGate[]; via: Via[] }
 
 /** What a track is written down as: x, z, height, and what is different from a standing square of 2.8 m. A number for via marks a point that is not a gate. */
-export type Mark = [x: number, z: number, y: number, more?: Partial<Pick<TrackGate, 'kind' | 'r' | 'a' | 'turn'>> & { via?: boolean }];
+export type Mark = [x: number, z: number, y: number, more?: Partial<Pick<TrackGate, 'kind' | 'r' | 'a' | 'turn' | 'bare'>> & { via?: boolean }];
 /** Heights, sizes and headings that were left out are filled in. A gate faces halfway between where you come from and where you go. */
 export function track(id: string, name: string, map: MapId, laps: number, start: [x: number, z: number, a?: number], marks: Mark[], loop = laps > 1): Track {
   const gates: TrackGate[] = [], via: Via[] = [], n = marks.length, flat = (a: Mark | [number, number], b: Mark | [number, number]) => { const x = b[0] - a[0], z = b[1] - a[1], l = Math.hypot(x, z) || 1; return [x / l, z / l]; };
@@ -20,7 +20,7 @@ export function track(id: string, name: string, map: MapId, laps: number, start:
     const [x, z, y, q = {}] = m; if (q.via) { via.push({ before: gates.length, x, y, z }); return; }
     const p = i ? marks[i - 1] : loop ? marks[n - 1] : ([start[0], start[1]] as [number, number]), next = i < n - 1 ? marks[i + 1] : loop ? marks[0] : null, into = flat(p, m), out = next ? flat(m, next) : into;
     let [dx, dz] = [into[0] + out[0], into[1] + out[1]]; if (Math.hypot(dx, dz) < 0.2) [dx, dz] = into;
-    gates.push({ kind: q.kind ?? 'square', x, y, z, r: q.r ?? (q.kind === 'ring' ? 3 : 2.8), a: q.a ?? Math.atan2(dx, -dz), turn: q.turn ?? 1 });
+    gates.push({ kind: q.kind ?? 'square', x, y, z, r: q.r ?? (q.kind === 'ring' ? 3 : 2.8), a: q.a ?? Math.atan2(dx, -dz), turn: q.turn ?? 1, ...(q.bare ? { bare: true } : {}) });
   });
   const f = flat(start as [number, number], marks[0]); return { id, name, map, laps, loop, start: { x: start[0], z: start[1], a: start[2] ?? Math.atan2(f[0], -f[1]) }, gates, via };
 }
@@ -43,9 +43,9 @@ export const course = (t: Track): TrackGate[] => Array.from({ length: t.laps }, 
 export function pipes(g: TrackGate): { a: V; b: V }[] {
   const y = floorAt(g.x, g.z), c = Math.cos(g.a), s = Math.sin(g.a), at = (u: number, v: number): V => (g.kind === 'dive' ? { x: g.x + c * u + s * v, y: y + g.y, z: g.z + s * u - c * v } : { x: g.x + c * u, y: y + g.y + v, z: g.z + s * u }), r = g.r;
   if (g.kind === 'flag') return [{ a: { x: g.x, y, z: g.z }, b: { x: g.x, y: y + 6, z: g.z } }];
-  if (g.kind === 'ring') { const n = 14, p = (i: number) => at(Math.cos((i / n) * 6.28319) * r, Math.sin((i / n) * 6.28319) * r); return [...Array.from({ length: n }, (_, i) => ({ a: p(i), b: p(i + 1) })), ...(g.y > r + 0.1 ? [{ a: at(0, -r), b: at(0, -g.y) }] : [])]; }
+  if (g.kind === 'ring') { const n = 14, p = (i: number) => at(Math.cos((i / n) * 6.28319) * r, Math.sin((i / n) * 6.28319) * r); return [...Array.from({ length: n }, (_, i) => ({ a: p(i), b: p(i + 1) })), ...(g.y > r + 0.1 && !g.bare ? [{ a: at(0, -r), b: at(0, -g.y) }] : [])]; }
   const k = [at(-r, -r), at(r, -r), at(r, r), at(-r, r)], frame = k.map((q, i) => ({ a: q, b: k[(i + 1) % 4] })), down = (q: V) => ({ a: q, b: { x: q.x, y: floorAt(q.x, q.z), z: q.z } });
-  return [...frame, ...(g.kind === 'dive' ? k.map(down) : g.y > r + 0.1 ? [down(k[0]), down(k[1])] : [])];
+  return [...frame, ...(g.bare ? [] : g.kind === 'dive' ? k.map(down) : g.y > r + 0.1 ? [down(k[0]), down(k[1])] : [])];
 }
 
 /** 1 on a normal track, less where the gates are small, as in a house. */

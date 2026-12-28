@@ -41,11 +41,11 @@ describe.each(JOBS.map((j) => [j.name, j] as const))('%s', (_, e) => {
     if (job instanceof Catch) for (const w of job.ways) for (let t = 0; t < w.time / 3; t += 0.05) { const p = w.at(t); expect(t < 2.1 ? 9 : world.room(p), `at ${p.x.toFixed(0)}, ${p.y.toFixed(0)}, ${p.z.toFixed(0)}`).toBeGreaterThan(1.3); }
     if (job instanceof Parcels) { const d = (e.spec as unknown as { depot: V; drops: (V & { r: number })[] }); for (const q of [{ ...d.depot, r: 3 }, ...d.drops]) for (const y of [ROPE + 1, 12, 20]) { const low = world.floor(q.x, 400, q.z); expect(world.room({ x: q.x, y: low + y, z: q.z }), `above ${q.x}, ${q.z}`).toBeGreaterThan(1.2); } }
     if (job instanceof Search) { expect(new Set([...job.people, ...job.animals].map((p) => `${p.x.toFixed(1)},${p.z.toFixed(1)}`)).size).toBe(job.people.length + job.animals.length); }
-    if (job instanceof Fires) expect(job.fires.length).toBeGreaterThan(5); if (job instanceof Balloons) expect(job.list.length).toBe((e.spec as { count: number }).count);
+    if (job instanceof Fires) expect(job.fires.length).toBeGreaterThan(5); if (job instanceof Balloons) { expect(job.list.length).toBe((e.spec as { count: number }).count); for (const b of [...((e.spec as { spots?: number[][] }).spots ?? [])]) expect(world.room({ x: b[0], y: b[1], z: b[2] }), `balloon at ${b}`).toBeGreaterThan(0.45); }
     const s = job.start; expect(world.room({ x: s.x, y: s.hover ? s.y : floorAt(s.x, s.z) + 2, z: s.z }), 'start').toBeGreaterThan(1.5); const b = job.back(); expect(b.hover).toBe(true); expect(b.y - floorAt(b.x, b.z)).toBeGreaterThan(1.5);
   });
   it('gives three stars to a good pilot and at least one to a careful one', () => {
-    const chase = e.spec.type === 'chase', good = work(e, e.spec.type === 'catch' ? 22 : e.spec.type === 'balloons' ? 11 : 15), slow = work(e, e.spec.type === 'catch' ? 15 : e.spec.type === 'balloons' ? 4.5 : 8, chase ? 1.6 : 3);
+    const chase = e.spec.type === 'chase', good = work(e, e.spec.type === 'catch' ? 22 : e.spec.type === 'balloons' ? (e.map === 'house' ? 4 : 11) : 15), slow = work(e, e.spec.type === 'catch' ? 15 : e.spec.type === 'balloons' ? (e.map === 'house' ? 1.2 : 4.5) : 8, chase ? 1.6 : 3);
     expect(good.stars, `good: ${good.title}, ${good.show(good.value)}, goals ${e.spec.goals}`).toBe(3); expect(slow.stars, `careful: ${slow.title}, ${slow.show(slow.value)}, goals ${e.spec.goals}`).toBeGreaterThan(0);
   });
 });

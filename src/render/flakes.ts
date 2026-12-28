@@ -8,8 +8,8 @@ export class Flakes {
   readonly mesh: T.Points; private drift = { value: new T.Vector3() };
   constructor(private most: number) {
     const id = L.MAP.id, r = L.rng(91), snow = id === 'peak', pos = Float32Array.from({ length: most * 3 }, () => r() * BOX), g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(pos, 3)); g.setAttribute('kind', new T.BufferAttribute(Float32Array.from({ length: most }, () => r()), 1));
-    const { sunWay, sunTint, skyLow, skyHigh, haze, mist, clock } = look, tall = { value: 720 }, size = new T.Vector2(), c = new T.Color({ peak: 0xffffff, canyon: 0xd9a070, valley: 0xf4f0d0, city: 0xc8b8c0, island: 0xf4f6ee }[id]);
-    this.fall = snow ? 1.1 : 0.05; this.share = { peak: 1, canyon: 0.6, valley: 0.3, city: 0.18, island: 0.2 }[id];
+    const { sunWay, sunTint, skyLow, skyHigh, haze, mist, clock } = look, tall = { value: 720 }, size = new T.Vector2(), c = new T.Color({ peak: 0xffffff, canyon: 0xd9a070, valley: 0xf4f0d0, city: 0xc8b8c0, island: 0xf4f6ee, works: 0xf6e2b8, house: 0xfaf6e4 }[id]);
+    this.fall = snow ? 1.1 : 0.05; this.share = { peak: 1, canyon: 0.6, valley: 0.3, city: 0.18, island: 0.2, works: 0.7, house: 0.12 }[id];
     const m = new T.ShaderMaterial({
       uniforms: { sunWay, sunTint, skyLow, skyHigh, haze, mist, clock, drift: this.drift, tall, tint: { value: new T.Vector3(c.r, c.g, c.b) }, big: { value: snow ? 0.016 : 0.007 }, solid: { value: snow ? 0.85 : 0.42 } }, transparent: true, depthWrite: false, fog: false,
       vertexShader: /* glsl */`attribute float kind; uniform vec3 drift; uniform float clock, tall, big; varying float see;

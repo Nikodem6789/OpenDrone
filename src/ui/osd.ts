@@ -21,7 +21,7 @@ export class Osd {
     const f = g.fpv, cx = W / 2, cy = H / 2, v = g.vel, t = g.flightTime, cell = f.cell, on = Math.floor(this.blink * 2.4) % 2 === 0, link = g.senses.real ? Math.round(Math.min(1, g.senses.signal * 1.15) * 99) : 99;
 
     // Artificial horizon: it leans and moves with the real one, seen through a camera that points up.
-    const a = g.attitude, pitch = a.pitch * 57.3 + settings.camTilt, roll = -a.roll, lift = (Math.max(-34, Math.min(34, pitch)) / 34) * H * 0.33;
+    const a = g.attitude, pitch = a.pitch * 57.3 + g.tilt, roll = -a.roll, lift = (Math.max(-34, Math.min(34, pitch)) / 34) * H * 0.33;
     if (!g.fallen) { x.save(); x.translate(cx, cy); x.rotate(roll); for (const s of [-1, 1]) for (let i = 0; i < 3; i++) bar(s * (26 + i * 15), lift, s * (35 + i * 15), lift, 2); x.restore(); for (const s of [-1, 1]) bar(cx + s * (reach - 20), cy, cx + s * (reach - 14), cy, 2); }
     bar(cx - 9, cy, cx - 4, cy); bar(cx + 4, cy, cx + 9, cy); bar(cx, cy - 1, cx, cy + 1);
 

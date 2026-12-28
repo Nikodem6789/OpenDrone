@@ -2,16 +2,16 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { Vector3 } from 'three';
 import { ColliderWorld } from '../src/sim/colliders';
-import { craftOf } from '../src/sim/craft';
+import { airDrag, craftOf } from '../src/sim/craft';
 import { Fpv, type FpvCraft } from '../src/sim/fpv';
 import * as L from '../src/sim/layout';
 import { MAPS } from '../src/sim/maps';
 import type { Flying } from '../src/sim/mission';
 import { Race, handOf, par } from '../src/sim/race';
-import { Line, course, floorAt, middle, passes, pipes, through, track, type TrackGate } from '../src/sim/track';
+import { Line, course, floorAt, middle, passes, pipes, scaleOf, through, track, type Track, type TrackGate } from '../src/sim/track';
 import { TRACKS } from '../src/sim/tracks';
 
-const five = craftOf('fpv') as FpvCraft, calm = new Vector3();
+const five = craftOf('fpv') as FpvCraft, whoop = craftOf('whoop') as FpvCraft, calm = new Vector3();
 /** Flies a race with the sticks, in Assisted: towards the next gate and straight through it. */
 export function autopilot(race: Race, craft: FpvCraft, cruise: number, limit = 400): number | null {
   const d = new Fpv(craft), clamp = (v: number) => Math.max(-1, Math.min(1, v)); d.reset(race.start.x, floorAt(race.start.x, race.start.z), race.start.z); d.launch(); race.wait = 0;
@@ -25,6 +25,17 @@ export function autopilot(race: Race, craft: FpvCraft, cruise: number, limit = 4
   }
   return null;
 }
+/** Flies along the fast line at a share of its speed, with the real physics. Returns the time, or what it bumped into. */
+function follow(t: Track, craft: FpvCraft, rate: number, w: ColliderWorld | null): number | string {
+  const race = new Race(t, craft, none), l = new Line(t, handOf(craft)), d = new Fpv(craft), c = (v: number) => Math.max(-1, Math.min(1, v)), tiny = craft.size < 0.5; race.wait = 0; d.reset(race.start.x, floorAt(race.start.x, race.start.z), race.start.z); d.launch(); let tau = 0, run = 0;
+  for (let s = 0; s < 240; s += 1 / 120) {
+    const h = 0.05, lead = 0.12, at = (q: number) => l.at(Math.max(0, tau + q)), p = at(0), a = at(lead * run - h), m = at(lead * run), b = at(lead * run + h), was = d.pos.clone(), off = Math.hypot(p.x - d.pos.x, p.y - d.pos.y, p.z - d.pos.z); run += (rate * Math.max(0, Math.min(1, 1.6 - off / (tiny ? 0.12 : 1))) - run) * 0.08; tau += run / 120;
+    const go = (k: 'x' | 'y' | 'z') => ((b[k] - a[k]) / (2 * h)) * run, ff = (k: 'x' | 'z') => ((a[k] - 2 * m[k] + b[k]) / (h * h)) * run * run, sp = d.vel.length(), drag = sp > 0.1 ? airDrag(craft.drag, sp) / sp : 0;
+    const ax = (p.x - d.pos.x) * 16 + (go('x') - d.vel.x) * 7 + ff('x') + d.vel.x * drag, az = (p.z - d.pos.z) * 16 + (go('z') - d.vel.z) * 7 + ff('z') + d.vel.z * drag; d.step({ throttle: c((go('y') + (p.y - d.pos.y) * 5) / craft.climb), yaw: 0, pitch: c(-Math.atan(az / 9.81) / craft.lean), roll: c(Math.atan(ax / 9.81) / craft.lean) }, 1 / 120, calm, 0);
+    const hit = s > 0.5 && w?.hit([d.pos.x, d.pos.y, d.pos.z], 0.12 * craft.size, 0); if (hit) return `${hit} at ${d.pos.toArray().map((v) => v.toFixed(1)).join(', ')} after gate ${race.next}`; race.step(was, { pos: d.pos, vel: d.vel } as Flying, 1 / 120); if (race.outcome) return race.time;
+  }
+  return `never got through gate ${race.next + 1}`;
+}
 const none = { pilots: [], marks: [], band: 0, seed: 1 };
 
 describe.each(MAPS.filter((m) => TRACKS.some((t) => t.map === m.id)).map((m) => m.id))('Tracks on %s', (id) => {
@@ -32,14 +43,14 @@ describe.each(MAPS.filter((m) => TRACKS.some((t) => t.map === m.id)).map((m) => 
   it('keep the fast line away from everything solid', () => {
     L.loadMap(id); const w = new ColliderWorld(L.makeBuildings(), L.makeTrees());
     for (const t of list) {
-      for (const p of new Line(t, handOf(five)).points()) { const n = w.nearest([p.x, p.y, p.z]); expect(n ? n.d : 9, `${t.id} near ${n?.label} at ${p.x.toFixed(0)}, ${p.z.toFixed(0)}`).toBeGreaterThan(1.4); if (p.t > 0.8) expect(p.y - floorAt(p.x, p.z), `${t.id} low at ${p.x.toFixed(0)}, ${p.z.toFixed(0)}`).toBeGreaterThan(0.9); }
-      for (const g of t.gates) for (const q of pipes(g)) for (const e of [q.a, q.b]) { const n = w.nearest([e.x, Math.max(e.y, floorAt(e.x, e.z) + 0.3), e.z]); expect(n ? n.d : 9, `gate ${t.gates.indexOf(g) + 1} of ${t.id} stands in ${n?.label}`).toBeGreaterThan(0.1); }
+      const tiny = !!L.MAP.tight; for (const p of new Line(t, handOf(tiny ? whoop : five)).points()) { const n = w.nearest([p.x, p.y, p.z]); expect(n ? n.d : 9, `${t.id} near ${n?.label} at ${p.x.toFixed(1)}, ${p.y.toFixed(1)}, ${p.z.toFixed(1)}`).toBeGreaterThan(tiny ? 0.16 : 1.39); if (p.t > 0.8) expect(p.y - floorAt(p.x, p.z), `${t.id} low at ${p.x.toFixed(0)}, ${p.z.toFixed(0)}`).toBeGreaterThan(tiny ? 0.4 : 0.9); }
+      for (const g of t.gates) for (const q of pipes(g)) for (const e of [q.a, q.b]) { const n = w.nearest([e.x, Math.max(e.y, floorAt(e.x, e.z) + 0.3), e.z]); expect(n ? n.d : 9, `gate ${t.gates.indexOf(g) + 1} of ${t.id} stands in ${n?.label}`).toBeGreaterThan(g.bare ? 0.02 : 0.1); }
     }
   });
   it('can be flown to the finish, and take between 20 seconds and 3 minutes', () => {
-    L.loadMap(id);
-    for (const t of list) { const best = Math.min(...[8, 12, 16].map((v) => autopilot(new Race(t, five, none), five, v) ?? Infinity)); expect(best, t.id).toBeLessThan(180); expect(par(t, five), t.id).toBeGreaterThan(15); expect(par(t, five), t.id).toBeLessThan(best); }
-  });
+    L.loadMap(id); const w = L.MAP.parts.length ? new ColliderWorld(L.makeBuildings(), L.makeTrees()) : null;
+    for (const t of list) { const craft = L.MAP.tight ? whoop : five, best = w ? follow(t, craft, 0.35, w) : Math.min(...[8, 12, 16].map((v) => autopilot(new Race(t, craft, none), craft, v) ?? Infinity)); expect(best, `${t.id}: ${best}`).toBeTypeOf('number'); expect(best as number, t.id).toBeLessThan(180); expect(par(t, craft), t.id).toBeGreaterThan(15); expect(par(t, craft), t.id).toBeLessThan(best as number); }
+  }, 30000);
 });
 describe('Gates', () => {
   let y = 0; beforeAll(() => { L.loadMap('valley'); y = L.terrain(0, -40); }); const g = (more: Partial<TrackGate>): TrackGate => ({ kind: 'square', x: 0, y: 5, z: -40, r: 2, a: 0, turn: 1, ...more });
@@ -67,7 +78,7 @@ describe('A race', () => {
 });
 describe.each(TRACKS.map((t) => [t.id, t] as const))('After a crash on %s', (_, t) => {
   it('you go on in open air, with nothing in the way', () => {
-    L.loadMap(t.map); const w = new ColliderWorld(L.makeBuildings(), L.makeTrees()), r = new Race(t, five, none); w.setExtra(t.gates.flatMap((g) => pipes(g).map(({ a, b }) => ({ t: 'rod' as const, a: [a.x, a.y, a.z] as [number, number, number], b: [b.x, b.y, b.z] as [number, number, number], r: 0.09, label: 'a gate' }))));
-    for (let i = 0; i < t.gates.length; i++) { r.next = i; const s = r.back(), n = w.nearest([s.x, s.y, s.z]); expect(n ? n.d : 9, `gate ${i}: ${n?.label}`).toBeGreaterThan(0.6); expect(s.y - floorAt(s.x, s.z), `gate ${i}: height`).toBeGreaterThan(0.9); }
+    L.loadMap(t.map); const w = new ColliderWorld(L.makeBuildings(), L.makeTrees()), r = new Race(t, five, none); const k = Math.min(1, scaleOf(t) * 2); w.setExtra(t.gates.flatMap((g) => pipes(g).map(({ a, b }) => ({ t: 'rod' as const, a: [a.x, a.y, a.z] as [number, number, number], b: [b.x, b.y, b.z] as [number, number, number], r: 0.09 * k, label: 'a gate' }))));
+    for (let i = 0; i < t.gates.length; i++) { r.next = i; const s = r.back(), n = w.nearest([s.x, s.y, s.z]); expect(n ? n.d : 9, `gate ${i}: ${n?.label}`).toBeGreaterThan(k < 0.5 ? 0.12 : 0.6); expect(s.y - floorAt(s.x, s.z), `gate ${i}: height`).toBeGreaterThan(k < 0.5 ? 0.4 : 0.9); }
   });
 });

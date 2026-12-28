@@ -32,6 +32,8 @@ export function terrain(x: number, z: number): number {
   const a = GRID[j * n + i], d = GRID[j * n + i + 1], b = GRID[(j + 1) * n + i], c = GRID[(j + 1) * n + i + 1];
   return u + v <= 1 ? a + (d - a) * u + (b - a) * v : c + (b - c) * (1 - u) + (d - c) * (1 - v);
 }
+/** The room a point is in, if it is indoors. */
+export const roomAt = (x: number, y: number, z: number) => MAP.rooms.find(({ box: b }) => x > b[0] && x < b[1] && y > b[2] && y < b[3] && z > b[4] && z < b[5]);
 /** Lake distance: below 1 is inside the shoreline. */
 export const lakeD = (x: number, z: number) => { const l = MAP.lake; return l ? Math.hypot((x - l.x) / l.rx, (z - l.z) / l.rz) : 9; };
 export const isWater = (x: number, z: number) => (MAP.sea || lakeD(x, z) < 1.1) && terrain(x, z) < WATER_Y;
@@ -111,6 +113,6 @@ export function loadMap(id: string) {
   ({ zones: ZONES, gates: GATES, poles: POLES, cranes: CRANES, masts: MASTS, pylons: PYLONS, turbines: TURBINES, roads: ROADS, frames: FRAMES, tunnels: TUNNELS } = m);
   for (let j = 0; j <= CELLS; j++) { BEND[j] = m.bend?.(AXIS[j]) ?? 0; for (let i = 0; i <= CELLS; i++) GRID[j * (CELLS + 1) + i] = m.height(AXIS[i] + BEND[j], AXIS[j]); }
   // Each race ring faces along the line from the ring before it to the ring after it.
-  COURSE = m.course.map(([x, y, z], i) => { const p = m.course[Math.max(0, i - 1)], q = m.course[Math.min(m.course.length - 1, i + 1)]; return { x, y, z, r: 3.2, a: Math.atan2(q[0] - p[0], -(q[2] - p[2])) }; });
+  COURSE = m.course.map(([x, y, z], i) => { const p = m.course[Math.max(0, i - 1)], q = m.course[Math.min(m.course.length - 1, i + 1)]; return { x, y, z, r: m.ring ?? 3.2, a: Math.atan2(q[0] - p[0], -(q[2] - p[2])) }; });
 }
 loadMap('valley');

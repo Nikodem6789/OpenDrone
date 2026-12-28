@@ -1,10 +1,16 @@
+import { axes, isTurned } from './parts';
 import { MAP, FRAMES, TUNNELS, WATER_Y, archPoints, containers, frameBlocks, GATES, POLES, CRANES, MASTS, PYLONS, TURBINES, terrain, zone, type Building, type Tree } from './layout';
 
 type V3 = [number, number, number];
 export type Collider = { label: string; property?: boolean } & (
   | { t: 'box'; x: number; z: number; hw: number; hd: number; y0: number; y1: number }
   | { t: 'sphere'; x: number; y: number; z: number; r: number }
-  | { t: 'rod'; a: V3; b: V3; r: number });
+  /** r2: radius at b, if it is not the same. */
+  | { t: 'rod'; a: V3; b: V3; r: number; r2?: number }
+  /** Hollow, open at both ends. */
+  | { t: 'pipe'; a: V3; b: V3; r: number; r2?: number; wall: number }
+  /** A box that is turned. x, y and z are its middle, m its three directions. */
+  | { t: 'slab'; x: number; y: number; z: number; hw: number; hh: number; hd: number; m: number[] });
 
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
 export function rodDistance(p: V3, a: V3, b: V3) {
@@ -14,7 +20,12 @@ export function rodDistance(p: V3, a: V3, b: V3) {
 }
 export function distance(c: Collider, p: V3): number {
   if (c.t === 'sphere') return Math.hypot(p[0] - c.x, p[1] - c.y, p[2] - c.z) - c.r;
-  if (c.t === 'rod') return rodDistance(p, c.a, c.b) - c.r;
+  if (c.t === 'rod' && c.r2 === undefined) return rodDistance(p, c.a, c.b) - c.r;
+  if (c.t === 'rod' || c.t === 'pipe') {
+    const dx = c.b[0] - c.a[0], dy = c.b[1] - c.a[1], dz = c.b[2] - c.a[2], l = Math.hypot(dx, dy, dz) || 1, x = p[0] - c.a[0], y = p[1] - c.a[1], z = p[2] - c.a[2], s = (x * dx + y * dy + z * dz) / l, t = clamp(s / l, 0, 1), r = c.r + ((c.r2 ?? c.r) - c.r) * t;
+    const side = Math.sqrt(Math.max(0, x * x + y * y + z * z - s * s)), past = Math.max(0, -s, s - l); return Math.hypot(Math.max(0, c.t === 'pipe' ? Math.abs(side - r + c.wall / 2) - c.wall / 2 : side - r), past);
+  }
+  if (c.t === 'slab') { const x = p[0] - c.x, y = p[1] - c.y, z = p[2] - c.z, m = c.m; return Math.hypot(Math.max(0, Math.abs(x * m[0] + y * m[1] + z * m[2]) - c.hw), Math.max(0, Math.abs(x * m[3] + y * m[4] + z * m[5]) - c.hh), Math.max(0, Math.abs(x * m[6] + y * m[7] + z * m[8]) - c.hd)); }
   return Math.hypot(Math.max(Math.abs(p[0] - c.x) - c.hw, 0), Math.max(c.y0 - p[1], 0, p[1] - c.y1), Math.max(Math.abs(p[2] - c.z) - c.hd, 0));
 }
 
@@ -48,7 +59,7 @@ export function bladeTips(i: number, time: number): { hub: V3; tips: V3[] } {
 }
 
 /** Walls, rock and thick towers stop radio waves. Leaves and wires do not. */
-const solid = (c: Collider) => c.t === 'box' || (c.t === 'rod' && c.r > 0.9);
+const solid = (c: Collider) => c.t === 'box' || c.t === 'slab' || c.t === 'pipe' || (c.t === 'rod' && c.r > 0.9);
 const CELL = 24;
 export class ColliderWorld {
   readonly all: Collider[] = [];
@@ -93,6 +104,14 @@ export class ColliderWorld {
     for (const b of MAP.blocks) site([b], Math.max(WATER_Y, terrain(b.x, b.z)), b.label ?? 'a wall');
     for (const q of MAP.arches) { const pts = archPoints(q); for (let i = 1; i < pts.length; i++) this.add({ t: 'rod', a: pts[i - 1], b: pts[i], r: q.r, label: 'a stone arch' }); }
     for (const q of MAP.spires) { const y = terrain(q.x, q.z); this.add({ t: 'rod', a: [q.x, y - 2, q.z], b: [q.x, y + q.h - q.r, q.z], r: q.r * (q.kind === 'ice' ? 0.8 : 1.05), label: { rock: 'a rock pillar', ice: 'an ice pillar', lighthouse: 'the lighthouse' }[q.kind] }); }
+    for (const p of MAP.parts) {
+      if (p.air || p.t === 'plate') continue; const label = p.label;
+      if (p.t === 'ball') { this.add({ t: 'sphere', x: p.x, y: p.y, z: p.z, r: p.r * Math.min(1, p.flat ?? 1), label }); continue; }
+      if (p.t === 'rod') { this.add({ t: 'rod', a: p.a, b: p.b, r: p.r, r2: p.r2 ?? p.r, label }); continue; } // with a second radius its ends are flat
+      if (p.t === 'pipe') { this.add({ t: 'pipe', a: p.a, b: p.b, r: p.r, r2: p.r2, wall: p.wall, label }); continue; }
+      if (!isTurned(p)) { this.add({ t: 'box', x: p.x, z: p.z, hw: p.w / 2, hd: p.d / 2, y0: p.y, y1: p.y + p.h, label }); continue; }
+      const m = axes(p); this.add({ t: 'slab', x: p.x, y: p.y + p.h / 2, z: p.z, hw: p.w / 2, hh: p.h / 2, hd: p.d / 2, m, label });
+    }
     const pw = zone('restricted');
     if (pw && MAP.id === 'valley') for (const s of [-1, 1]) this.add({ t: 'rod', a: [pw.x + s * 27, 0, pw.z + 6], b: [pw.x + s * 27, 30, pw.z + 6], r: 6.5, label: 'a cooling tower', property: true });
     const m = zone('emergency'); if (m) for (const [dx, dz, hw, hd, h] of [[-6, 0, 3, 1.05, 2.5], [5, -2, 3.5, 1.05, 2.8], [1, 7, 2.15, 0.9, 1.36], [9, 7, 2.15, 0.9, 1.36]]) { const x = m.x + dx, z = m.z + dz, y = terrain(x, z); this.add({ t: 'box', x, z, hw, hd, y0: y - 0.5, y1: y + h, label: 'an emergency vehicle', property: true }); }
@@ -107,7 +126,8 @@ export class ColliderWorld {
     this.all.push(c);
     const [x0, x1, z0, z1] = c.t === 'box' ? [c.x - c.hw, c.x + c.hw, c.z - c.hd, c.z + c.hd]
       : c.t === 'sphere' ? [c.x - c.r, c.x + c.r, c.z - c.r, c.z + c.r]
-      : [Math.min(c.a[0], c.b[0]) - c.r, Math.max(c.a[0], c.b[0]) + c.r, Math.min(c.a[2], c.b[2]) - c.r, Math.max(c.a[2], c.b[2]) + c.r];
+      : c.t === 'slab' ? ((x: number, z: number) => [c.x - x, c.x + x, c.z - z, c.z + z])(Math.abs(c.m[0]) * c.hw + Math.abs(c.m[3]) * c.hh + Math.abs(c.m[6]) * c.hd, Math.abs(c.m[2]) * c.hw + Math.abs(c.m[5]) * c.hh + Math.abs(c.m[8]) * c.hd)
+      : ((r: number) => [Math.min(c.a[0], c.b[0]) - r, Math.max(c.a[0], c.b[0]) + r, Math.min(c.a[2], c.b[2]) - r, Math.max(c.a[2], c.b[2]) + r])(Math.max(c.r, c.r2 ?? 0));
     for (let i = Math.floor((x0 - 1) / CELL); i <= Math.floor((x1 + 1) / CELL); i++)
       for (let j = Math.floor((z0 - 1) / CELL); j <= Math.floor((z1 + 1) / CELL); j++) {
         const k = `${i},${j}`, l = this.grid.get(k);

@@ -91,6 +91,8 @@ const plan: Record<MapId, () => Flight[]> = {
     { id: 'high', kind: 'airliner', track: line([-6000, 1900, 2900], [6600, 1900, -3200], 210), every: 97, from: 60, look: cruise, trail: true }],
   canyon: () => [{ id: 'tour', kind: 'light', track: ring(60, -160, 560, 420, 165, 46, -1, 18), every: 0, from: 0, look: cruise }, { id: 'high', kind: 'airliner', track: line([-6600, 1800, 1900], [6600, 1800, -1500], 215), every: 83, from: 8, look: cruise, trail: true }],
   island: () => [{ id: 'tour', kind: 'light', track: ring(0, 0, 430, 360, 118, 45, 1, 16), every: 0, from: 0, look: cruise }, { id: 'high', kind: 'airliner', track: line([5200, 1600, 4100], [-5200, 1600, -4100], 210), every: 79, from: 15, look: cruise, trail: true }],
+  works: () => [{ id: 'high', kind: 'airliner', track: line([-6600, 1800, 1400], [6600, 1800, -900], 208), every: 86, from: 12, look: cruise, trail: true }, { id: 'tour', kind: 'light', track: ring(40, -60, 620, 480, 240, 46, -1, 18), every: 0, from: 0, look: cruise }],
+  house: () => [{ id: 'high', kind: 'airliner', track: line([-6600, 1700, -1700], [6600, 1700, 700], 206), every: 82, from: 16, look: cruise, trail: true }],
   peak: () => [{ id: 'tour', kind: 'light', track: ring(40, -120, 640, 520, 262, 48, 1, 20), every: 0, from: 0, look: cruise }, { id: 'high', kind: 'airliner', track: line([-6600, 1750, -1200], [6600, 1750, 1700], 212), every: 71, from: 30, look: cruise, trail: true }],
 };
 const made = new Map<MapId, Flight[]>();

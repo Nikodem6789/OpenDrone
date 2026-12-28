@@ -50,7 +50,7 @@ export function mix(s: Sound | null) {
   set(rush.f.frequency, 260 + s.air * 32, 0.12); set(rush.g.gain, clamp((s.air - 2) / 26) ** 1.6 * 0.34, 0.12);
   const gusty = 1 + Math.sin(t * 0.7) * 0.25 + Math.sin(t * 1.9 + 1) * 0.2, low = clamp(1 - s.agl / 90); set(breeze.f.frequency, (s.map === 'peak' ? 420 : 260) + s.wind * 30 * gusty, 0.4); set(breeze.g.gain, clamp(s.wind / 14) ** 1.25 * 0.3 * gusty, 0.4);
   // What the place itself sounds like. It fades as you climb.
-  const swell = 0.45 + 0.55 * Math.max(0, Math.sin(t * 0.72)) ** 1.5, hum = { valley: [1200, 0.004], city: [170, 0.21], canyon: [900, 0.006], island: [620 + swell * 500, 0.13 * swell], peak: [380, 0.03 * gusty] }[s.map]; set(place.f.frequency, hum[0], 0.3); set(place.g.gain, hum[1] * (0.25 + 0.75 * low), 0.35);
+  const swell = 0.45 + 0.55 * Math.max(0, Math.sin(t * 0.72)) ** 1.5, hum = { valley: [1200, 0.004], city: [170, 0.21], canyon: [900, 0.006], island: [620 + swell * 500, 0.13 * swell], peak: [380, 0.03 * gusty], works: [240, 0.03 * gusty], house: [1300, 0.003] }[s.map]; set(place.f.frequency, hum[0], 0.3); set(place.g.gain, hum[1] * (0.25 + 0.75 * low), 0.35);
   set(scratch.g.gain, s.scrape * 0.22, 0.03); set(scratch.f.frequency, 1900 + s.scrape * 1700 + Math.random() * 400, 0.03);
   if (t > nextCall && low > 0.15) { nextCall = t + rnd(2.5, 9); call(s.map, low); }
   buzz.forEach((b, i) => { const q = s.others?.[i], k = q ? (q.load / (1 + (q.far / 5) ** 1.35)) * 0.2 : 0; set(b.g.gain, k, 0.05); if (!q) return; const f = 255 * q.shift * (0.55 + 0.5 * q.load) * (i ? 1.05 : 1); set(b.o.frequency, f, 0.04); set(b.two.frequency, f * 1.021, 0.04); set(b.f.frequency, clamp(9000 / (1 + q.far / 9), 420, 7000), 0.08); });
@@ -82,6 +82,8 @@ function call(map: MapId, k: number) {
   if (map === 'island') for (let i = 0; i < 3; i++) tone(rnd(1250, 1500), 0.24, { to: 830, vol: 0.017 * k, at: i * 0.3, type: 'triangle', attack: 0.05 });
   if (map === 'city') { if (Math.random() < 0.5) { const f = rnd(330, 440); for (const m of [1, 1.26]) tone(f * m, rnd(0.25, 0.7), { vol: 0.012 * k, type: 'sawtooth', attack: 0.03 }); } else for (let i = 0; i < 4; i++) tone(i % 2 ? 640 : 480, 0.42, { vol: 0.006 * k, at: i * 0.44, type: 'triangle', attack: 0.05 }); }
   if (map === 'canyon') { if (Math.random() < 0.6) for (let i = 0; i < 22; i++) puff(0.02, 5200, { vol: 0.016 * k, at: i * 0.042, q: 6 }); else tone(2300, 0.9, { to: 1500, vol: 0.02 * k, type: 'sawtooth', attack: 0.12 }); }
+  if (map === 'house') { if (Math.random() < 0.7) { const f = rnd(2900, 4400), n = 2 + Math.floor(Math.random() * 4); for (let i = 0; i < n; i++) tone(f * rnd(0.92, 1.08), 0.06, { to: f * rnd(0.8, 1.25), vol: 0.009 * k, at: i * 0.13 }); } else for (let i = 0; i < 2; i++) { tone(rnd(420, 470), 0.12, { to: 240, vol: 0.012 * k, at: i * 0.32, type: 'sawtooth', attack: 0.01 }); puff(0.1, 900, { vol: 0.012 * k, at: i * 0.32 }); } }
+  if (map === 'works') { if (Math.random() < 0.55) { tone(rnd(170, 260), rnd(0.7, 1.5), { to: rnd(150, 330), vol: 0.011 * k, type: 'sawtooth', attack: 0.25 }); puff(0.5, 700, { vol: 0.01 * k, q: 4, attack: 0.2 }); } else { tone(rnd(300, 520), 1.6, { vol: 0.012 * k, type: 'triangle' }); tone(rnd(900, 1400), 0.8, { vol: 0.006 * k }); puff(0.05, 2400, { vol: 0.02 * k, q: 2 }); } }
   if (map === 'peak') tone(rnd(420, 560), 2.6, { to: rnd(300, 640), vol: 0.018 * k, attack: 1.1 });
 }
 

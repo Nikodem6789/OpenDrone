@@ -330,7 +330,7 @@ export class Hud {
   private point() {
     const g = this.game, t = g.replay || g.mission?.marks?.length ? null : g.target, m = this.$.mark; m.classList.toggle('on', !!t && g.running); if (!t) return;
     const v = new Vector3(t.x, t.y, t.z), local3 = v.clone().applyMatrix4(g.camera.matrixWorldInverse), p = v.project(g.camera); let x = p.x, y = p.y; if (local3.z > 0) { x = -x; y = -y; }
-    const out = local3.z > 0 || Math.abs(x) > 0.86 || Math.abs(y) > 0.7; if (out) { const k = Math.max(Math.abs(x) / 0.86, Math.abs(y) / 0.7, 1e-3); x /= k; y /= k; }
+    const out = local3.z > 0 || Math.abs(x) > 0.86 || Math.abs(y) > 0.7; if (out) { const k = Math.max(Math.abs(x) / 0.86, y < 0 ? -y / (this.goggles ? 0.5 : 0.7) : y / 0.7, 1e-3); x /= k; y /= k; }
     m.classList.toggle('out', out); m.style.left = `${(x + 1) * 50}%`; m.style.top = `${(1 - y) * 50}%`; (m.firstChild as HTMLElement).style.transform = out ? `rotate(${Math.atan2(x * g.camera.aspect, y)}rad)` : '';
     const d = `${dist(g.pos.distanceTo(t as Vector3))} ${distUnit()}`; if (m.lastChild!.textContent !== d) m.lastChild!.textContent = d;
   }
@@ -401,7 +401,7 @@ export class Hud {
     const tag = M?.button ?? 'Shutter'; if ($.shutter.title !== tag) { $.shutter.title = tag; $.shutter.setAttribute('aria-label', tag); } $.thermb.classList.toggle('active', g.thermal); $.shutter.className = `shutter ${si} ${this.rec || this.timer ? 'busy' : ''}`; set('camL', this.manual ? 'M' : 'A');
     $.windw.classList.toggle('on', plan.wind >= 5.5);
 
-    const home = g.atom.home, d = { x: g.pos.x, z: g.pos.z, yaw: g.yaw, home };
+    const home = g.atom.home, d = { x: g.pos.x, z: g.pos.z, y: g.pos.y, yaw: g.yaw, home };
     if (this.mapState !== 'min') { if (this.showAtt) this.map.attitude(this.$.attC as HTMLCanvasElement, { ...d, ...g.attitude }); else this.map.draw(this.$.mapC as HTMLCanvasElement, { ...d, people: g.people, next: g.target, big: this.mapState === 'big', planes: g.view.planes.list, ...(M instanceof Job ? { others: ((M as Mission).marks ?? []).map((q) => ({ ...q.at, color: { go: 0xffc928, good: 0x35c46a, bad: 0xff3d5a, calm: 0xffffff }[q.tone] })), area: M.area } : M instanceof Builder ? { course: M.gates, loop: M.laps > 1 } : M instanceof Race ? { course: M.track.gates, loop: M.track.loop, others: M.pilots.map((q, i) => ({ ...M.spot(i), color: q.color })) } : {}) }); }
   }
 }

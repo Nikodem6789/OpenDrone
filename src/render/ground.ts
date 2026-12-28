@@ -57,7 +57,7 @@ export function groundColor(x: number, z: number, y: number, out: T.Color, slope
 
 /** Close-up detail that the coarse ground colours cannot hold: grain, patches, small bumps, snow sparkle. */
 function detail(m: T.MeshStandardMaterial, surface: number) {
-  const id = L.MAP.id, green = id === 'valley' || id === 'city' || id === 'island';
+  const id = L.MAP.id, green = id !== 'canyon' && id !== 'peak';
   const colour = green ? 'c *= mix(vec3(.66, .74, .62), vec3(1.3, 1.24, 1.12), a.r * .55 + b.r * .45); c = mix(c, c * vec3(1.22, 1.02, .7), smoothstep(.6, .95, w.r) * .5); c *= .78 + .44 * mix(.5, a.g, near);'
     : id === 'canyon' ? 'c *= mix(vec3(.74, .7, .68), vec3(1.24, 1.2, 1.16), a.r * .5 + b.r * .5); c *= .8 + .4 * mix(.5, a.g, near);'
       : 'float drift = texture2D(grain, vec2(p.x * .9 + p.y * .43, p.y * .9 - p.x * .43) * vec2(.05, .012)).g; c *= mix(vec3(.8, .85, .93), vec3(1.07, 1.06, 1.03), b.r * .45 + w.r * .3 + drift * .25); c *= .94 + .12 * mix(.5, a.g, near);';
@@ -77,7 +77,7 @@ function detail(m: T.MeshStandardMaterial, surface: number) {
 export function beyond(x: number, z: number) {
   const m = L.MAP, r = Math.hypot(x, z);
   if (m.sea) { let y = -9; for (const [a, b, h, w] of [[-2300, -1500, 210, 420], [-1750, -1900, 120, 300], [2600, -900, 150, 380], [900, 3000, 190, 520], [3300, 1900, 260, 560], [-3400, 1300, 170, 420]]) y = Math.max(y, -9 + (h + 9) * Math.exp(-(((x - a) / w) ** 2) - ((z - b) / (w * 0.7)) ** 2) * (0.7 + 0.6 * L.fbm(x / 210, z / 210))); return y; }
-  const tall = { valley: 330, city: 260, canyon: 190, island: 0, peak: 620 }[m.id], k = L.smooth(1150, 3600, r), ridge = 1 - Math.abs(L.fbm(x / 880 + 11, z / 880 + 5) * 2 - 1);
+  const tall = { valley: 330, city: 260, canyon: 190, island: 0, peak: 620, works: 280, house: 240 }[m.id], k = L.smooth(1150, 3600, r), ridge = 1 - Math.abs(L.fbm(x / 880 + 11, z / 880 + 5) * 2 - 1);
   return m.height(x, z) * (1 - k * 0.4) + k * tall * ridge * (1 - 0.55 * (m.low?.(x, z) ?? 0)) * (0.55 + 0.6 * L.fbm(x / 300, z / 300)) - 3 * (1 - L.smooth(1100, 1400, r));
 }
 
