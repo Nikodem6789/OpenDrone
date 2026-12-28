@@ -166,6 +166,7 @@ function buildWater(surface: 0 | 1 | 2): T.Mesh {
         #include <colorspace_fragment>
       }`,
   });
+  m.addEventListener('dispose', () => { waves.dispose(); depth.dispose(); });
   const g = sea ? new T.RingGeometry(0.001, 6400, 48, 8).rotateX(-Math.PI / 2) : new T.CircleGeometry(1, 64).rotateX(-Math.PI / 2), o = new T.Mesh(g, m);
   if (lake) o.scale.set(lake.rx * 1.12, 1, lake.rz * 1.12); o.position.set(cx, L.WATER_Y, cz); o.renderOrder = 1; o.userData.water = true; return o;
 }

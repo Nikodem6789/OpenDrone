@@ -1,7 +1,7 @@
 {
   "name": "opendrone",
   "productName": "OpenDrone",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "description": "Drone flight simulator with real country rules",
   "author": "Nikodem6789",
   "homepage": "https://github.com/Nikodem6789/OpenDrone",
