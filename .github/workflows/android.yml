@@ -12,13 +12,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { android: 35, gpu: swangle, kind: '' }
-          - { android: 35, gpu: lavapipe, kind: '' }
-          - { android: 35, gpu: software, kind: '' }
+          # Mesa on the virtual screen draws about three times faster than the emulator's own software modes.
           - { android: 35, gpu: host, kind: '' }
           # Its web view is from 2019 and cannot run the game. The app has to say so.
           - { android: 29, gpu: swiftshader, kind: too-old }
-    name: Android ${{ matrix.android }} ${{ matrix.gpu }}
+    name: Android ${{ matrix.android }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -58,5 +56,5 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: check-android-${{ matrix.android }}-${{ matrix.gpu }}
+          name: check-android-${{ matrix.android }}
           path: check

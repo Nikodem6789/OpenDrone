@@ -17,12 +17,13 @@ export class Stage {
   private up = pass(`varying vec2 at; uniform sampler2D map; uniform vec2 px; vec3 g(float x, float y) { return texture2D(map, at + vec2(x, y) * px).rgb; }
     void main() { gl_FragColor = vec4((g(0., 0.) * 4. + (g(-1., 0.) + g(1., 0.) + g(0., -1.) + g(0., 1.)) * 2. + g(-1., -1.) + g(1., -1.) + g(-1., 1.) + g(1., 1.)) / 16., .72); }`, { map: { value: null }, px: { value: new T.Vector2() } }, { transparent: true, blending: T.CustomBlending, blendSrc: T.OneFactor, blendDst: T.SrcAlphaFactor, blendEquation: T.AddEquation });
   // Shade in corners: how much of the room above each spot is taken by things close to it.
-  private shade = pass(`varying vec2 at; uniform sampler2D depth; uniform mat4 back; uniform vec2 px; uniform float tall;
-    vec3 spot(vec2 u) { vec4 p = back * vec4(u * 2. - 1., texture2D(depth, u).r * 2. - 1., 1.); return p.xyz / p.w; }
-    void main() { float z = texture2D(depth, at).r; if (z >= .99999) { gl_FragColor = vec4(1.); return; } vec3 p = spot(at), l = p - spot(at - vec2(px.x, 0.)), r = spot(at + vec2(px.x, 0.)) - p, d = p - spot(at - vec2(0., px.y)), u = spot(at + vec2(0., px.y)) - p;
-      vec3 n = normalize(cross(abs(l.z) < abs(r.z) ? l : r, abs(d.z) < abs(u.z) ? d : u)); float reach = clamp(-p.z * .05, .25, 2.6), size = min(reach * tall / -p.z, .12), a = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))) * 6.2832, o = 0.;
-      for (int i = 0; i < 12; i++) { float q = (float(i) + .5) / 12., w = a + float(i) * 2.399963; vec3 v = spot(at + vec2(cos(w) * px.x / px.y, sin(w)) * size * sqrt(q)) - p; float s = dot(v, v); o += max(0., dot(v, n) - .012 * -p.z * .1 - .01) / (s + .02) * smoothstep(reach * reach * 1.6, 0., s); }
-      gl_FragColor = vec4(vec3(mix(1., max(0., 1. - o * reach * .19), exp(p.z / 170.))), 1.); }`, { depth: { value: null }, back: { value: new T.Matrix4() }, px: { value: new T.Vector2() }, tall: { value: 1 } });
+  // It always reads the middle of a pixel. Between two pixels, rounding would choose one of them row by row, which draws stripes on slopes.
+  private shade = pass(`varying vec2 at; uniform highp sampler2D depth; uniform vec2 size, lens, range, side;
+    vec3 spot(ivec2 i) { float d = texelFetch(depth, clamp(i, ivec2(0), ivec2(size) - 1), 0).r, z = range.x * range.y / (range.y * (1. - d) + range.x * d); return vec3(((vec2(i) + .5) / size * 2. - 1. + side) * lens * z, -z); }
+    void main() { ivec2 c = ivec2(at * size); if (texelFetch(depth, c, 0).r >= .99999) { gl_FragColor = vec4(1.); return; } vec3 p = spot(c), l = p - spot(c - ivec2(1, 0)), r = spot(c + ivec2(1, 0)) - p, d = p - spot(c - ivec2(0, 1)), u = spot(c + ivec2(0, 1)) - p;
+      vec3 n = normalize(cross(abs(l.z) < abs(r.z) ? l : r, abs(d.z) < abs(u.z) ? d : u)); float z = -p.z, reach = clamp(z * .05, .25, 2.6), wide = min(reach / lens.y / z * .5, .12) * size.y, blur = .01 + z * .0012 + z * z * 1.2e-5, a = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))) * 6.2832, o = 0.;
+      for (int i = 0; i < 12; i++) { float q = (float(i) + .5) / 12., w = a + float(i) * 2.399963; vec3 v = spot(c + ivec2(round(vec2(cos(w), sin(w)) * wide * sqrt(q)))) - p; float s = dot(v, v); o += max(0., dot(v, n) - blur) / (s + .02) * smoothstep(reach * reach * 1.6, 0., s); }
+      gl_FragColor = vec4(vec3(mix(1., max(0., 1. - o * reach * .19), exp(-z / 170.))), 1.); }`, { depth: { value: null }, size: { value: new T.Vector2() }, lens: { value: new T.Vector2() }, range: { value: new T.Vector2() }, side: { value: new T.Vector2() } });
   private last = pass(`varying vec2 at; uniform sampler2D map, glow, dark; uniform vec2 dpx; uniform float amount, shade, wide;
     void main() { vec4 t = texture2D(map, at); vec3 c = t.rgb;
       if (shade > .0) { float a = 0.; for (int y = 0; y < 3; y++) for (int x = 0; x < 3; x++) a += texture2D(dark, at + (vec2(float(x), float(y)) - 1.) * dpx * 1.3).r; c *= mix(1., a / 9., shade); }
@@ -50,7 +51,7 @@ export class Stage {
     this.prepare(d); const main = this.main!, U = (q: FullScreenQuad) => (q.material as T.ShaderMaterial).uniforms;
     r.setRenderTarget(main); r.render(scene, camera);
     const end = U(this.last); end.map.value = main.texture; end.amount.value = 0; end.shade.value = 0; end.wide.value = this.size.x / this.size.y;
-    if (this.dark) { const u = U(this.shade); u.depth.value = main.depthTexture; u.back.value.copy(camera.projectionMatrixInverse); u.px.value.set(1 / this.size.x, 1 / this.size.y); u.tall.value = camera.projectionMatrix.elements[5] / 2; r.setRenderTarget(this.dark); this.shade.render(r); end.dark.value = this.dark.texture; end.dpx.value.set(2 / this.size.x, 2 / this.size.y); end.shade.value = 0.85; }
+    if (this.dark) { const u = U(this.shade); const e = camera.projectionMatrix.elements; u.depth.value = main.depthTexture; u.size.value.copy(this.size); u.lens.value.set(1 / e[0], 1 / e[5]); u.range.value.set(camera.near, camera.far); u.side.value.set(e[8], e[9]); r.setRenderTarget(this.dark); this.shade.render(r); end.dark.value = this.dark.texture; end.dpx.value.set(2 / this.size.x, 2 / this.size.y); end.shade.value = 0.85; }
     if (this.glow.length) {
       let from = main.texture, w = this.size.x, h = this.size.y; const a = U(this.down), b = U(this.up);
       this.glow.forEach((g, i) => { a.map.value = from; a.px.value.set(1 / w, 1 / h); a.first.value = i ? 0 : 1; r.setRenderTarget(g); this.down.render(r); from = g.texture; w = g.width; h = g.height; });

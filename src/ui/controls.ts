@@ -6,7 +6,7 @@ import { saveSettings, settings } from '../store';
 import { h, icon, row, slider, toggle } from './dom';
 import { closePanel, panel } from './screens';
 
-const kv = (a: string, b: string) => h('div.kv', null, h('span', null, a), h('kbd', null, b));
+const kv = (a: string, b: string | Node) => h('div.kv', null, h('span', null, a), h('kbd', null, b));
 /** The keyboard. */
 export function keyList(fpv: boolean) {
   const m2 = settings.stickMode === 2;
@@ -20,8 +20,13 @@ function padList(input: Input, fpv: boolean) {
   if (k === 'radio') return h('div.keys', null, ways, kv('In menus', 'Right stick'), kv('Choose / back', 'Turn right / left'));
   return h('div.keys', null, ways, !fpv && kv('Camera down / up', `${buttonName(k, 6)}  ${buttonName(k, 7)}`), Object.entries(PAD[fpv ? 'fpv' : 'gps']).map(([i, a]) => kv(fpv && a === 'takeoff' ? 'Take off' : (DOES[a!] ?? ''), buttonName(k, +i))));
 }
+/** What is on a touch screen. */
+export function touchList(fpv: boolean) {
+  const m2 = settings.stickMode === 2;
+  return h('div.keys', null, kv(m2 ? 'Up / down, turn' : 'Forward / back, turn', 'Left stick'), settings.tilt ? kv(m2 ? 'Forward / back, sideways' : 'Up / down, sideways', 'Tilt or right stick') : kv(m2 ? 'Forward / back, sideways' : 'Up / down, sideways', 'Right stick'), kv('Unlock the motors', 'Both sticks down and in'), kv(fpv ? 'Take off' : 'Take off, land, return home', icon('home')), fpv && kv('Flip or roll', 'Arrows'), fpv && kv('Assisted / Acro', icon('spin')), kv('First / second / third person', icon('view')), kv('Look at the controller', icon('remote')), kv('Instant replay', icon('replay')), kv('Photo or record', 'Round button'), !fpv && kv('Camera down / up', 'Slider on the right'), kv(fpv ? 'Quick settings' : 'Slow / Normal / Sport', 'Top left'), kv('Pause', icon('back')));
+}
 /** The controls for whatever you are using now. */
-export const controls = (input: Input, fpv: boolean) => (input.source === 'pad' && padList(input, fpv)) || keyList(fpv);
+export const controls = (input: Input, fpv: boolean) => (input.source === 'pad' && padList(input, fpv)) || (input.source === 'touch' ? touchList(fpv) : keyList(fpv));
 
 /** Two small sticks that show how they are held. */
 function minis() {
