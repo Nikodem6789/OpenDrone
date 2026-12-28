@@ -474,13 +474,13 @@ export class Game {
   /** Home screen: the chosen drone hovers in the chosen world. */
   showHome() { this.running = false; this.reset(); this.view.setRun(null); this.view.setRegion(null); this.view.nextGate(-1); this.homeT = 0; }
   private homeT = 0;
-  home(dt: number, still: boolean, side: number) {
+  home(dt: number, still: boolean, side: number, high = false) {
     this.homeT += dt; this.time += dt; const t = still ? 0 : this.homeT, [y, turn, dip] = ({ valley: [9, 0.35, 0.09], city: [30, 0.1, 0.09], canyon: [15, 0.12, 0.09], island: [17, -0.35, 0.09], peak: [8, 2.9, 0.09] } as const)[settings.map];
     const m = this.model, size = Math.max(0.55, this.craft.size), p = new T.Vector3(0, L.terrain(0, 0) + y + Math.sin(t * 1.1) * 0.02 * size, 0), a = turn + Math.sin(t * 0.11) * 0.42, c = this.camera, upright = side === 0, far = 1.02 * size * (upright ? Math.max(1.1, 0.74 / c.aspect) * (c.aspect > 0.52 ? 1.12 : 1) : 1);
     this.rig.root.visible = false; this.view.pilot.visible = true;
     m.root.visible = true; m.root.position.copy(p); m.root.quaternion.setFromEuler(new T.Euler(Math.sin(t * 0.9) * 0.03, a + 2.45, Math.sin(t * 0.7) * 0.05, 'YXZ')); if (m.gimbal) m.gimbal.rotation.x = 0; m.spin(1, dt); m.lights.forEach((l) => (l.emissiveIntensity = 2.5));
     L.walkPeople(this.people, this.time); c.position.set(p.x + Math.sin(a) * far, p.y + far * dip * 1.9, p.z + Math.cos(a) * far); c.up.set(0, 1, 0); c.fov = 46;
-    const right = new T.Vector3(Math.cos(a), 0, -Math.sin(a)), w = Math.tan((c.fov * DEG) / 2) * c.aspect * far * side; c.lookAt(p.clone().addScaledVector(right, -w).setY(p.y - far * (upright ? (c.aspect > 0.52 ? 0.22 : 0.13) : -0.03))); c.updateProjectionMatrix(); c.updateMatrixWorld();
+    const right = new T.Vector3(Math.cos(a), 0, -Math.sin(a)), w = Math.tan((c.fov * DEG) / 2) * c.aspect * far * side; c.lookAt(p.clone().addScaledVector(right, -w).setY(p.y - far * (upright ? (high ? 0.25 : c.aspect > 0.52 ? 0.22 : 0.13) : -0.03))); c.updateProjectionMatrix(); c.updateMatrixWorld();
     this.view.update(this.time, dt, p, c.position, new T.Vector3(3, 0, 1.4), null); this.render();
   }
 

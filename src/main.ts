@@ -168,7 +168,7 @@ function start() {
     else if (flying) { game.frame(dt); hud.update(Math.min(dt, 0.1)); }
     // The home screen draws at half speed to save battery, and waits while a panel covers it.
     else if (stale && (!S.isOpen() || shop())) { if (game.needsLoad()) { stale = false; load(() => { if (!flying) showHome(); }); } else showHome(); }
-    else if ((!S.isOpen() || shop()) && !game.needsLoad() && (rest += dt) > 0.03) { game.home(Math.min(rest, 0.1), still.matches, tall ? 0 : shop() ? -0.5 : 0.42); rest = 0; }
+    else if ((!S.isOpen() || shop()) && !game.needsLoad() && (rest += dt) > 0.03) { game.home(Math.min(rest, 0.1), still.matches, tall ? 0 : shop() ? -0.5 : 0.42, shop()); rest = 0; }
     requestAnimationFrame(loop);
   };
   requestAnimationFrame(loop);
