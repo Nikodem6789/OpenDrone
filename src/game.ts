@@ -19,6 +19,7 @@ import { approaching, evaluate, region, type Region, type Violation } from './si
 import { WorldView } from './render/world';
 import { free, look } from './render/look';
 import { craftModel, type DroneModel } from './render/drones';
+import { ALL_XP, GAP_XP, found } from './gaps';
 import { DAILY_XP, GHOST_SIZE, GHOST_STEP, addXp, bestOf, daily, level, loadGhost, record, saveGhost, type Ghost } from './progress';
 import { F, Tape, type ReplayCam } from './replay';
 import { Stage } from './render/stage';
@@ -99,7 +100,8 @@ export class Game {
   quality: Level = 'medium'; detail: Detail = DETAIL.medium; readonly pacer = new Pacer(); private stage!: Stage; private size = [0, 0];
   private acc = 0; private checkAcc = 0; private spin = 0; private lowWarned = 0;
   private seen = new Set<string>(); private chase = new T.Vector3(0, 3, 8); private wreck = 0; private trickCount = 0; private counted = false;
-  onTrick: (t: Trick) => void = () => {};
+  /** more: this gap was found for the first time. */
+  onTrick: (t: Trick, more?: { title: string; text: string }) => void = () => {};
   onLesson: (l: Lesson) => void = () => {};
   onToast: (t: string) => void = () => {};
   onStrike: (s: Strike, n: number) => void = () => {};
@@ -199,7 +201,7 @@ export class Game {
   /** Sets up an event: what stands there, who takes part, and where the drone starts. */
   private stage2(e: Event | null) {
     this.scenery?.dispose(); this.scenery = null; this.mission = null; this.lost = null; this.hold = 0; let from: { x: number; z: number } = HOME;
-    if (e) { this.mission = e.kind === 'lesson' ? makeLesson(e.spec, this.world) : e.kind === 'job' ? makeJob(e.spec, this.world, e.map) : e.kind === 'build' ? new Builder(e.map, (p) => { const n = this.colliders.nearest([p.x, p.y, p.z]); return n ? n.d : 20; }, e.old) : new Race(e.track, this.craft as Quad, e.kind === 'race' ? e.field ?? fieldFor(e) : { pilots: [], marks: [], band: 0, seed: 1, ghosts: e.ghosts.map((g) => ({ name: g.name, color: g.color, way: new Trace(g.run) })) }); if (e.kind === 'race' || e.kind === 'trial') from = { x: this.mission.start.x - Math.sin(this.mission.start.a) * 5 + Math.cos(this.mission.start.a) * 5.5, z: this.mission.start.z + Math.cos(this.mission.start.a) * 5 + Math.sin(this.mission.start.a) * 5.5 }; }
+    if (e) { this.mission = e.kind === 'lesson' ? makeLesson(e.spec, this.world) : e.kind === 'job' ? makeJob(e.spec, this.world, e.map) : e.kind === 'build' ? new Builder(e.map, (p) => { const n = this.colliders.nearest([p.x, p.y, p.z]); return n ? n.d : 20; }, e.old) : new Race(e.track, this.craft as Quad, e.kind === 'race' ? e.field ?? fieldFor(e) : { pilots: [], marks: [], band: 0, seed: 1, me: e.me, ghosts: e.ghosts.map((g) => ({ name: g.name, color: g.color, way: new Trace(g.run) })) }); if (e.kind === 'race' || e.kind === 'trial') from = { x: this.mission.start.x - Math.sin(this.mission.start.a) * 5 + Math.cos(this.mission.start.a) * 5.5, z: this.mission.start.z + Math.cos(this.mission.start.a) * 5 + Math.sin(this.mission.start.a) * 5.5 }; }
     // You stand next to the start with your controller.
     const dy = L.terrain(from.x, from.z) - L.terrain(HOME.x, HOME.z); Object.assign(L.PILOT, from); this.view.pilot.position.set(from.x - HOME.x, dy, from.z - HOME.z);
     const M = this.mission; this.colliders.setExtra(M instanceof Race ? M.track.gates.flatMap((g) => pipes(g).map(({ a, b }) => ({ t: 'rod' as const, a: [a.x, a.y, a.z] as [number, number, number], b: [b.x, b.y, b.z] as [number, number, number], r: 0.09 * Math.min(1, scaleOf(M.track) * 2), label: g.kind === 'flag' ? 'a flag' : 'a gate' }))) : (M?.solids ?? []).map((q) => ({ t: 'rod' as const, a: [q.a.x, q.a.y, q.a.z] as [number, number, number], b: [q.b.x, q.b.y, q.b.z] as [number, number, number], r: q.r, label: q.label })));
@@ -234,7 +236,7 @@ export class Game {
   /** An event that is over gets written down and shown. */
   private wrap() {
     const M = this.mission; if (M?.outcome && plan.event && !this.over) {
-      const won = settle(plan.event, M.outcome); if (M instanceof Race) { if (plan.event.kind === 'race') learn(plan.event, M.time); keepRun(plan.event.kind === 'race' ? M.track.id : plan.event.id, plan.event.craft, flownOf(M.time, M.splits, M.trace)); } this.earn(won.xp);
+      const won = settle(plan.event, M.outcome); if (M instanceof Race) { if (plan.event.kind === 'race') learn(plan.event, M.time); won.run = flownOf(M.time, M.splits, M.trace); if (!(plan.event.kind === 'trial' && plan.event.party)) keepRun(plan.event.kind === 'race' ? M.track.id : plan.event.id, plan.event.craft, won.run); } this.earn(won.xp);
       this.over = { kind: 'finish', title: won.title, detail: won.text, lesson: '', strikes: [], won }; this.wreck = 1.6; saveStats();
     }
   }
@@ -309,10 +311,14 @@ export class Game {
     const why = this.atom.setMode(m); if (why) this.onToast(why); else sfx('mode');
   }
   flip(k: Flip) { if (plan.event?.kind === 'lesson') { this.onToast('Here you fly it by hand'); return; } if (this.isFpv && !this.over && !this.dead && !this.paused && this.fpv.flip(k)) sfx('flip'); }
-  private award(name: string) { this.gotTrick(this.tricks.award(name)); }
-  private gotTrick(t: Trick) {
+  /** Through a gap. title: its own name, for the gap hunt. */
+  private award(name: string, title?: string) {
+    const f = title && !plan.unbreakable ? found(plan.map, title) : null, last = f?.now === f?.all; this.gotTrick(this.tricks.award(name), f ? { title: title!, text: last ? `All ${f.all} gaps found!` : `New gap, ${f.now} of ${f.all}` } : undefined);
+    if (f) { this.earn(GAP_XP + (last ? ALL_XP : 0)); sfx(last ? 'level' : 'good'); }
+  }
+  private gotTrick(t: Trick, more?: { title: string; text: string }) {
     this.mission?.trick?.(t);
-    stats.tricks++; stats.best = Math.max(stats.best, this.tricks.score); sfx('trick', t.combo); this.onTrick(t); this.earn(t.points / 20);
+    stats.tricks++; stats.best = Math.max(stats.best, this.tricks.score); sfx('trick', t.combo); this.onTrick(t, more); this.earn(t.points / 20);
     if (t.points >= 200 && t.name !== 'Close call') this.onCool();
     if (++this.trickCount >= 3) this.finish('trick');
   }
@@ -322,13 +328,13 @@ export class Game {
     L.FRAMES.forEach((at, i) => {
       const y = p.y - L.terrain(at.x, at.z), x = p.x - at.x, z = p.z - at.z, side = Math.abs(x) / f.w > Math.abs(z) / f.d ? (x > 0 ? 1 : 2) : z > 0 ? 3 : 4, face = y > high - 0.6 ? 5 : side;
       const inside = Math.abs(x) < f.w / 2 && Math.abs(z) < f.d / 2 && y > 0 && y < high - 0.35;
-      if (inside && this.inFrame !== i) { this.inFrame = i; this.entry = face; } else if (!inside && this.inFrame === i) { this.inFrame = -1; if (face !== this.entry) this.award('Building gap'); }
+      if (inside && this.inFrame !== i) { this.inFrame = i; this.entry = face; } else if (!inside && this.inFrame === i) { this.inFrame = -1; if (face !== this.entry) this.award('Building gap', 'Concrete building'); }
     });
     L.TUNNELS.forEach((u, i) => {
       const tx = Math.abs(p.x - u.x) < 3.2, tz = p.z - u.z, on = tx && Math.abs(tz) < 5 && p.y - L.terrain(u.x, u.z) < 5.2;
-      if (on && this.inTunnel !== i) { this.inTunnel = i; this.tunnelFrom = Math.sign(tz); } else if (!on && this.inTunnel === i) { this.inTunnel = -1; if (tx && Math.sign(tz) !== this.tunnelFrom) this.award('Container gap'); }
+      if (on && this.inTunnel !== i) { this.inTunnel = i; this.tunnelFrom = Math.sign(tz); } else if (!on && this.inTunnel === i) { this.inTunnel = -1; if (tx && Math.sign(tz) !== this.tunnelFrom) this.award('Container gap', 'Container tunnel'); }
     });
-    for (const g of L.MAP.gaps) if (throughGap(g, from, p)) this.award(g.name);
+    for (const g of L.MAP.gaps) if (throughGap(g, from, p)) this.award(g.name, g.title ?? g.name);
     // A close call: something solid went past within an arm's length, fast, and you got away with it.
     if (this.close > 0 && (this.close -= dt) <= 0) this.award('Close call');
     else if (this.close <= 0 && this.flightTime - this.closeAt > 3 && this.vel.length() > 9) { const n = this.colliders.nearest([p.x, p.y, p.z]); if (n && n.d < 0.8) { this.close = 0.5; this.closeAt = this.flightTime; } }
@@ -615,7 +621,7 @@ export class Game {
           const from = this.pos.clone(); this.was.copy(from); this.turn(this.wasQ); this.wasYaw = this.yaw; this.acc -= STEP; this.physics(STEP); this.progress(from); this.play(from);
           for (let i = 0; i < L.GATES.length && !this.over; i++) {
             const g = L.GATES[i]; if (!through(g, from, this.pos)) continue;
-            if (this.isFpv) this.award('Ring gap');
+            if (this.isFpv) this.award('Ring gap', `Ring ${i + 1}`);
             if (this.training && i === this.gate) { this.gate++; sfx('ring', this.gate); this.view.nextGate(this.gate); if (this.gate === L.GATES.length) this.finish('rings'); else this.onToast(`Ring ${this.gate} of ${L.GATES.length}`); }
           }
         }

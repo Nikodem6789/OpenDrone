@@ -26,6 +26,8 @@ import { Builder } from './sim/build';
 import { unpack } from './share';
 import { LESSONS, eventOf } from './sim/events';
 import { lessonPage } from './ui/school';
+import { gapPanel } from './ui/gaps';
+import { foundOn, openings } from './gaps';
 import { starsTotal } from './career';
 
 const app = document.getElementById('app')!;
@@ -140,7 +142,7 @@ function start() {
     careerL.replaceChildren(icon('star'), String(starsTotal())); regionL.textContent = !settings.rules ? 'No rules' : settings.region ? `${region(settings.region).name} rules` : 'Rules'; meL.textContent = `Level ${level()}`;
     count.textContent = c.maker === 'FPV' ? 'FPV drone' : c.maker; name.textContent = c.name; facts.replaceChildren(fact(speed(topSpeed(c)).replace('.0', ''), speedUnit()), fact(String(c.minutes), 'min'), fact(c.grams.toLocaleString(), 'g'));
     modes.replaceChildren(...(Object.keys(MODE_INFO) as Mode[]).map((m) => h('button', { 'aria-pressed': String(settings.mode === m), title: MODE_INFO[m].text, onclick: () => pick(() => { settings.mode = m; if (m === 'tricks' && craftOf(settings.craft).kind !== 'fpv') settings.craft = 'fpv'; }) }, MODE_INFO[m].name)));
-    worldL.textContent = mapDef(settings.map).name; worlds.replaceChildren(...MAPS.map((m) => h('button', { 'aria-pressed': String(settings.map === m.id), 'aria-label': m.name, title: m.name, onclick: () => pick(() => (settings.map = m.id)) }, h('img', { src: pictures[m.id], alt: '' }))));
+    worldL.replaceChildren(mapDef(settings.map).name, h('button.gapb', { title: 'Gap hunt', onclick: () => { startAudio(); gapPanel(nav); } }, icon('view'), `${foundOn(settings.map)}/${openings(settings.map).length}`, h('span', null, 'gaps'))); worlds.replaceChildren(...MAPS.map((m) => h('button', { 'aria-pressed': String(settings.map === m.id), 'aria-label': m.name, title: m.name, onclick: () => pick(() => (settings.map = m.id)) }, h('img', { src: pictures[m.id], alt: '' }))));
     const d = daily(), fresh1 = !stats.flights && !starsTotal(); challenge.classList.toggle('done', d.done); challenge.dataset.first = fresh1 ? '1' : ''; if (fresh1) { challenge.replaceChildren(icon('cap'), h('span', null, h('small', null, 'New here?'), h('b', null, 'Learn to fly in two minutes'), h('small', null, 'Your first lesson, one stick at a time'))); return; } challenge.replaceChildren(icon(d.done ? 'check' : d.mode === 'stars' ? 'star' : 'flag'), h('span', null, h('small', null, d.done ? 'Today\'s challenge done' : `Today's challenge, +${DAILY_XP} XP`), h('b', null, `${MODE_INFO[d.mode].name} in ${mapDef(d.map).name}`), h('small', null, `Win silver with the ${craftOf(d.craft).name}`)));
   };
   /** A choice made on the home screen. Focus stays on the same button after the redraw. */

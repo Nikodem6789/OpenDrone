@@ -52,6 +52,7 @@ export const icons = {
   chevron: I('<path d="M9 5l7 7-7 7"/>'),
   map: I('<path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2zM9 4v14M15 6v14"/>'),
   check: I('<path d="M4 12.5l5 5L20 6.5"/>'),
+  plus: I('<path d="M12 4v16M4 12h16"/>'),
   shrink: I('<path d="M6 12h12" stroke-width="2.600"/>'),
   download: I('<path d="M12 3v12M7 10l5 5 5-5M4 20h16"/>'),
   unfull: I('<path d="M9 4v5H4M15 4v5h5M20 15h-5v5M4 15h5v5"/>'),

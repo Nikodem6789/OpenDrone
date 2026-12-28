@@ -24,6 +24,7 @@ import { School } from '../sim/school';
 import { pair } from './hands';
 import type { Flip } from '../sim/fpv';
 import type { MiniMap } from './minimap';
+import { isFound, openings } from '../gaps';
 
 type Shoot = 'photo' | 'burst' | 'timer' | 'video';
 const FTIPS = ['Chain tricks within 4 seconds to build a combo.', 'Fly through the concrete building or the containers for gap points.', 'Going too fast? Lean back the other way to brake.', 'Try Acro for loops and rolls by hand. Climb high first.', 'Power loop: throttle up and pull back until you are level again.'];
@@ -120,7 +121,7 @@ export class Hud {
     game.onToast = (t) => this.toast(t);
     game.onLesson = (l) => { this.$.lesson.replaceChildren(h('b', null, l.title), h('span', null, l.text)); this.$.lesson.classList.add('on'); this.lessonT = 9; };
     game.onStrike = (s, n) => { this.toast(`Strike ${n} of ${MAX_STRIKES}: ${s.reason}`); this.$.strikes.classList.remove('hit'); void this.$.strikes.offsetWidth; this.$.strikes.classList.add('hit'); };
-    game.onTrick = (t) => { this.$.trick.replaceChildren(h('b', null, t.name), h('span', null, `+${t.points}${t.combo > 1 ? `  combo x${t.combo}` : ''}`)); this.$.trick.classList.remove('on'); void this.$.trick.offsetWidth; this.$.trick.classList.add('on'); this.trickT = 1.8; };
+    game.onTrick = (t, more) => { this.$.trick.replaceChildren(h('b', null, more?.title ?? t.name), h('span', null, `+${t.points}${t.combo > 1 ? `  combo x${t.combo}` : ''}`), ...(more ? [h('em', null, more.text)] : [])); this.$.trick.classList.remove('on'); void this.$.trick.offsetWidth; this.$.trick.classList.add('on'); this.trickT = more ? 2.6 : 1.8; };
     game.onCool = () => { this.coolT = 8; this.$.cool.classList.add('on'); };
     const B = () => (game.mission instanceof Builder ? game.mission : null);
     this.tools = () => { const b = B(); if (!b) return; this.$.build.replaceChildren(h('div', null, segmented((Object.keys(KIND_NAMES) as GateKind[]).map((k) => [k, KIND_NAMES[k]] as [GateKind, string]), () => b.kind, (k) => b.change({ kind: k })), segmented(SIZE_NAMES.map((n, i) => [i, n[0]] as [number, string]), () => b.size, (n) => b.change({ size: n }))), h('div', null, h('button.wide', { onclick: () => this.action('undo') }, icon('trash'), 'Remove'), h('button.primary', { onclick: () => this.action('shutter') }, 'Place gate'), h('button.wide', { onclick: () => this.go.built() }, icon('check'), 'Done'))); };
@@ -402,6 +403,6 @@ export class Hud {
     $.windw.classList.toggle('on', plan.wind >= 5.5);
 
     const home = g.atom.home, d = { x: g.pos.x, z: g.pos.z, y: g.pos.y, yaw: g.yaw, home };
-    if (this.mapState !== 'min') { if (this.showAtt) this.map.attitude(this.$.attC as HTMLCanvasElement, { ...d, ...g.attitude }); else this.map.draw(this.$.mapC as HTMLCanvasElement, { ...d, people: g.people, next: g.target, big: this.mapState === 'big', planes: g.view.planes.list, ...(M instanceof Job ? { others: ((M as Mission).marks ?? []).map((q) => ({ ...q.at, color: { go: 0xffc928, good: 0x35c46a, bad: 0xff3d5a, calm: 0xffffff }[q.tone] })), area: M.area } : M instanceof Builder ? { course: M.gates, loop: M.laps > 1 } : M instanceof Race ? { course: M.track.gates, loop: M.track.loop, others: M.pilots.map((q, i) => ({ ...M.spot(i), color: q.color })) } : {}) }); }
+    if (this.mapState !== 'min') { if (this.showAtt) this.map.attitude(this.$.attC as HTMLCanvasElement, { ...d, ...g.attitude }); else this.map.draw(this.$.mapC as HTMLCanvasElement, { ...d, people: g.people, next: g.target, big: this.mapState === 'big', planes: g.view.planes.list, ...(M instanceof Job ? { others: ((M as Mission).marks ?? []).map((q) => ({ ...q.at, color: { go: 0xffc928, good: 0x35c46a, bad: 0xff3d5a, calm: 0xffffff }[q.tone] })), area: M.area } : M instanceof Builder ? { course: M.gates, loop: M.laps > 1 } : M instanceof Race ? { course: M.track.gates, loop: M.track.loop, others: M.pilots.map((q, i) => ({ ...M.spot(i), color: q.color })) } : !M && !g.run && g.isFpv ? { gaps: openings(plan.map).filter((q) => !isFound(plan.map, q.name)) } : {}) }); }
   }
 }

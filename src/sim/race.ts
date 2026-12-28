@@ -29,6 +29,7 @@ export interface Field {
   /** Numbers in PILOTS. */ pilots: number[];
   /** How good each one is: 1 finishes in the time of a very good pilot, 0.5 needs twice as long. */ marks: number[];
   /** How much they wait for you or catch up, 0 to 0.3. */ band: number; seed: number;
+  /** What you are called in the standings. */ me?: string;
   /** Recorded flights that take part as well. */ ghosts?: { name: string; color: number; way: Way }[];
 }
 /** Seconds between two points of the path that is kept of your flight. */
@@ -43,11 +44,11 @@ export class Race implements Mission {
   wait = START; time = 0; next = 0; outcome: Outcome | null = null;
   /** Seconds at each gate, and when each rival was there. */
   readonly splits: number[] = []; readonly seen: number[][]; readonly done: (number | null)[];
-  private tau: number[]; private rate: number[]; private react: number[]; private slips: number[][]; private warm: number[]; private free: boolean[]; private base: Line; private place = 1; private told = -9; private band: number; private last = 0;
+  private tau: number[]; private rate: number[]; private react: number[]; private slips: number[][]; private warm: number[]; private free: boolean[]; private base: Line; private place = 1; private told = -9; private band: number; private last = 0; private me: string;
 
   constructor(readonly track: Track, craft: Pick<Quad, 'power' | 'drag' | 'flow'>, field: Field) {
     const r = rng(field.seed), hand = handOf(craft), k = scaleOf(track), n = Math.min(MOST_RIVALS, field.pilots.length), mine = Math.floor(n / 2), wander = Math.min(1.1, Math.max(0.1, (Math.min(...track.gates.map((g) => g.r)) - 1.1 * k) * 0.5));
-    this.course = course(track); this.band = field.band; this.base = new Line(track, hand); const cast = field.pilots.slice(0, n).map((i) => PILOTS[i % PILOTS.length]), ghosts = (field.ghosts ?? []).slice(0, MOST_RIVALS - n); this.pilots = [...cast, ...ghosts];
+    this.course = course(track); this.me = field.me ?? 'You'; this.band = field.band; this.base = new Line(track, hand); const cast = field.pilots.slice(0, n).map((i) => PILOTS[i % PILOTS.length]), ghosts = (field.ghosts ?? []).slice(0, MOST_RIVALS - n); this.pilots = [...cast, ...ghosts];
     this.start = { ...track.start, y: 0, hover: false };
     this.lines = cast.map((p, i): Way => {
       const slot = ((i < mine ? i : i + 1) - mine) * 1.7 * k, a = r() * 6.28, b = r() * 6.28, far = 85 * k + r() * 40 * k, near = 34 * k + r() * 12 * k, w = wander * p.wide;
@@ -98,7 +99,7 @@ export class Race implements Mission {
     const ahead = list.filter((q) => q.d > 0).sort((a, b) => a.d - b.d)[0], behind = list.filter((q) => q.d <= 0).sort((a, b) => b.d - a.d)[0]; if (ahead) return [`+${ahead.d.toFixed(2)} ${ahead.name}`, false]; return behind ? [`-${Math.abs(behind.d).toFixed(2)} ${behind.name}`, true] : [clock(this.time), true];
   }
   private finish() {
-    const n = this.lines.length, all = [{ name: 'You', color: 0xffc928, t: this.time, you: true }, ...this.lines.map((l, i) => ({ name: this.pilots[i].name, color: this.pilots[i].color, t: this.done[i] ?? this.time + Math.max(0.05, (l.time - this.tau[i]) / Math.max(0.05, this.rate[i])), you: false }))].sort((a, b) => a.t - b.t), rank = all.findIndex((q) => q.you) + 1;
+    const n = this.lines.length, all = [{ name: this.me, color: 0xffc928, t: this.time, you: true }, ...this.lines.map((l, i) => ({ name: this.pilots[i].name, color: this.pilots[i].color, t: this.done[i] ?? this.time + Math.max(0.05, (l.time - this.tau[i]) / Math.max(0.05, this.rate[i])), you: false }))].sort((a, b) => a.t - b.t), rank = all.findIndex((q) => q.you) + 1;
     this.place = rank; const stars = (n ? Math.max(0, 4 - rank) : 3) as Stars, lap = this.track.gates.length, laps = this.track.loop ? Array.from({ length: this.track.laps }, (_, i) => this.splits[(i + 1) * lap - 1] - (i ? this.splits[i * lap - 1] : 0)) : [];
     this.outcome = { stars, title: rank === 1 ? 'You won!' : `You came ${ORDER[rank]}`, text: laps.length > 1 ? `Best lap ${clock(Math.min(...laps))}` : '', value: this.time, better: 'low', show: (v) => clock(v), table: all.map((q) => ({ name: q.name, color: q.color, time: clock(q.t), you: q.you })) };
   }
@@ -111,7 +112,7 @@ export class Race implements Mission {
   get target() { return this.next < this.course.length ? middle(this.course[this.next]) : null; }
   /** Everyone in the order they are in right now. */
   get order(): { name: string; color: number; you: boolean; done: boolean }[] {
-    const all = [{ name: 'You', color: 0xffc928, you: true, done: !!this.outcome, far: this.last, t: this.time }, ...this.pilots.map((p, i) => ({ name: p.name, color: p.color, you: false, done: this.done[i] !== null, far: this.far(i), t: this.done[i] ?? 1e9 }))]; return all.sort((a, b) => (a.done && b.done ? a.t - b.t : a.done !== b.done ? (a.done ? -1 : 1) : b.far - a.far));
+    const all = [{ name: this.me, color: 0xffc928, you: true, done: !!this.outcome, far: this.last, t: this.time }, ...this.pilots.map((p, i) => ({ name: p.name, color: p.color, you: false, done: this.done[i] !== null, far: this.far(i), t: this.done[i] ?? 1e9 }))]; return all.sort((a, b) => (a.done && b.done ? a.t - b.t : a.done !== b.done ? (a.done ? -1 : 1) : b.far - a.far));
   }
   /** Where rival number i is. */
   spot(i: number): V { return this.lines[i].at(this.tau[i]); }

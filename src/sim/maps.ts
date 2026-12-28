@@ -18,7 +18,7 @@ export interface Block { x: number; y: number; z: number; w: number; h: number; 
 export interface Arch { x: number; z: number; a: number; span: number; h: number; r: number }
 export interface Spire { x: number; z: number; r: number; h: number; kind: 'rock' | 'ice' | 'lighthouse' }
 /** An opening worth points: an ellipse for arches, a rectangle for the rest. y0 is above the ground. */
-export interface Gap { x: number; z: number; a: number; y0: number; rx: number; ry: number; arch: boolean; name: string; /** It lies flat, and you fall through it. */ down?: boolean }
+export interface Gap { x: number; z: number; a: number; y0: number; rx: number; ry: number; arch: boolean; name: string; /** It lies flat, and you fall through it. */ down?: boolean; /** What it is called in the gap hunt, when the map has several of a kind. */ title?: string }
 export interface Spot { x: number; z: number }
 /** A room and what lights it: lamps, and windows with the way they face into the room. */
 export interface Room { box: [x0: number, x1: number, y0: number, y1: number, z0: number, z1: number]; lights: { x: number; y: number; z: number; color: number; power: number; way?: [number, number] }[]; /** Share of the daylight that gets in everywhere. */ day: number }
@@ -145,8 +145,8 @@ const river = { x: 0, z: 190, rx: 460, rz: 55 };
 const COLS = [-210, -150, -90, -30, 30, 90, 150, 210], ROWS = [-110, -170, -230, -290, -350, -410];
 const plaza = (x: number, z: number) => Math.abs(x) === 30 && z === -230;
 const bridge = (x: number, z: number, y: number): Block[] => [0, 9].map((k) => ({ x, z, y: y + k, w: 30, d: 5, h: 1.6, color: 0x6e7f92, label: 'a footbridge' }));
-const bridgeGap = (x: number, z: number, y: number): Gap => ({ x, z, a: 0, y0: y + 5.3, rx: 13, ry: 3.6, arch: false, name: 'Bridge gap' });
-const BRIDGES: [number, number, number][] = [[60, -170, 20], [-60, -290, 17], [0, -350, 26], [-120, -170, 24], [120, -350, 19]];
+const bridgeGap = (x: number, z: number, y: number, title: string): Gap => ({ x, z, a: 0, y0: y + 5.3, rx: 13, ry: 3.6, arch: false, name: 'Bridge gap', title });
+const BRIDGES: [number, number, number, string][] = [[60, -170, 20, 'East bridge'], [-60, -290, 17, 'Middle bridge'], [0, -350, 26, 'North bridge'], [-120, -170, 24, 'West bridge'], [120, -350, 19, 'North east bridge']];
 const city: MapDef = {
   ...none, id: 'city', air: 15, dark: true, name: 'Dusk City', blurb: 'Towers, footbridges and neon to weave through', lake: river,
   look: { horizon: 0xe08a62, zenith: 0x1b1f55, clouds: { count: 80, base: 390, size: 175, tall: 0.8, shade: 0.4, dim: 0.5 }, haze: 1700, stars: 0.35, sun: 0xffa877, sunPower: 2.1, sunDir: [-0.62, 0.42, 0.66], ambient: [0x9aa6e6, 0x5a4a56, 1.25], floor: 0x3a3440, water: 0x243a5c, grass: true },
@@ -158,7 +158,7 @@ const city: MapDef = {
     ...BRIDGES.flatMap(([x, z, y]) => bridge(x, z, y)),
     ...([[-12.6, -110, 22, 0xff2e88], [-12.6, -170, 30, 0x21d4ff], [12.6, -110, 34, 0xffb020], [-72.6, -230, 26, 0x8a5bff], [72.6, -290, 30, 0x21d4ff], [47.4, -110, 18, 0x35e08a], [-107.4, -290, 24, 0xff2e88], [107.4, -230, 30, 0xffb020], [12.6, -290, 20, 0xff4a3d]] as const).map(([x, z, y, color]) => ({ x, z, y, w: 0.6, d: 7, h: 14, color, glow: true, label: 'a neon sign' })),
   ],
-  gaps: BRIDGES.map(([x, z, y]) => bridgeGap(x, z, y)),
+  gaps: BRIDGES.map(([x, z, y, title]) => bridgeGap(x, z, y, title)),
   roads: [...[-180, -120, -60, 0, 60, 120, 180].map((x): Road => [x, -62, x, -440, 11]), ...[-80, -140, -200, -260, -320, -380].map((z): Road => [-240, z, 240, z, 9]), [-260, -62, 260, -62, 11], [-250, 70, 250, 70, 4]],
   cars: [[-3, -95, 0xb23a35], [3, -160, 0xe2e2df], [63, -120, 0x3a6fb2], [57, -240, 0xf0b429], [-63, -190, 0x4b4f55], [-117, -300, 0xe2e2df], [123, -150, 0xf0b429], [117, -280, 0xb23a35], [-40, -62, 0x3a6fb2], [90, -62, 0xe2e2df]],
   lessons: [{ x: 0, z: -110, r: 60, title: 'Between tall buildings', text: 'Towers block GPS and the control signal, and wind funnels hard down the streets. Real drones often drift here.' }, { x: 265, z: -20, r: 62, title: 'Crane ahead', text: 'The arm reaches 38 m sideways and a thin cable hangs from it. Go around the whole crane, never under the arm.' }],
@@ -180,7 +180,7 @@ export const canyonX = (z: number) => 55 * Math.sin(z / 90) + 12 * Math.sin(z / 
 const cAngle = (z: number) => Math.atan2(canyonX(z - 2) - canyonX(z + 2), 4);
 const cArch = (z: number, span: number, h: number): Arch => ({ x: canyonX(z), z, a: cAngle(z), span, h, r: 3.2 });
 const cArches = [cArch(-95, 15, 19), cArch(-205, 13, 16), cArch(-330, 15, 21), cArch(140, 14, 17)];
-const archGap = (q: Arch): Gap => ({ x: q.x, z: q.z, a: q.a, y0: 0, rx: q.span - q.r, ry: q.h - q.r, arch: true, name: 'Arch gap' });
+const archGap = (titles: string[]) => (q: Arch, i: number): Gap => ({ x: q.x, z: q.z, a: q.a, y0: 0, rx: q.span - q.r, ry: q.h - q.r, arch: true, name: 'Arch gap', title: titles[i] });
 const cSpires: Spire[] = [{ x: -34, z: -8, r: 3.4, h: 24, kind: 'rock' }, { x: 36, z: 22, r: 4.4, h: 31, kind: 'rock' }, { x: 26, z: -34, r: 2.6, h: 17, kind: 'rock' }, { x: -24, z: 38, r: 2.4, h: 15, kind: 'rock' }, { x: canyonX(-150) + 9, z: -150, r: 2.4, h: 22, kind: 'rock' }, { x: canyonX(-268) - 9, z: -268, r: 2.6, h: 26, kind: 'rock' }];
 const canyon: MapDef = {
   ...none, id: 'canyon', air: 34, name: 'Red Canyon', blurb: 'Race the bends and dive under stone arches',
@@ -193,7 +193,7 @@ const canyon: MapDef = {
   },
   course: [-22, -58, -95, -128, -165, -205, -238, -278, -330, -362, -395].map((z, i) => [canyonX(z) + (z === -278 ? 5 : z === -165 ? -5 : 0), [4, 7, 8, 9, 7, 7, 12, 9, 9, 12, 8][i], z]),
   masts: [{ x: 150, z: -60, h: 48, guy: 22 }], pylons: [{ x: canyonX(75) - 78, z: 75, h: 26 }, { x: canyonX(75) + 78, z: 75, h: 26 }],
-  arches: cArches, spires: cSpires, gaps: cArches.map(archGap),
+  arches: cArches, spires: cSpires, gaps: cArches.map(archGap(['First arch', 'Narrow arch', 'Far arch', 'South arch'])),
   lessons: [{ x: canyonX(-95), z: -95, r: 45, title: 'Stone arch ahead', text: 'Rock walls block the control signal. If you lose sight of the drone behind a bend, climb straight up.' }, { x: canyonX(75), z: 75, r: 45, title: 'Power lines ahead', text: 'Wires cross high above the canyon and almost vanish on camera. Stay low here, or cross above the pylons.' }],
   trees(add, r) { for (let i = 0; i < 420; i++) { const z = (r() - 0.5) * 900, near = r() > 0.55, x = canyonX(z) + (near ? (r() - 0.5) * 60 : (r() - 0.5) * 700); add(x, z, 'cactus'); } },
   people(walk, r) { for (let i = 0; i < 10; i++) { const z = 60 + r() * 150, x = canyonX(z) + 13; walk(x, z, canyonX(z + 14) + 13, z + 14); } },
@@ -211,7 +211,7 @@ const island: MapDef = {
     return 4.2 * (1 - smooth(0.78, 1.02, e)) - 8 * smooth(0.9, 1.25, e) + fbm(x / 55, z / 55) * 5 * smooth(40, 110, r) * (1 - smooth(0.6, 0.82, e)) + 66 * (1 - smooth(6, 98, v)) ** 1.25 - 15 * (1 - smooth(3, 17, v));
   },
   course: [[18, 5, -22], [62, 6, -58], [118, 7, -92], [172, 8, -122], [205, 7, -150], [190, 10, -200], [120, 14, -222], [45, 22, -205], [-15, 40, -165], [-70, 63, -118], [-122, 34, -72], [-170, 14, -12], [-215, 8, 32], [-250, 6, 60], [-218, 8, 112], [-150, 9, 152], [-88, 9, 122], [-34, 6, 58], [-6, 4, 16]],
-  arches: iArches, gaps: iArches.map(archGap), spires: [{ x: 128, z: 128, r: 3.2, h: 30, kind: 'lighthouse' }],
+  arches: iArches, gaps: iArches.map(archGap(['North east arch', 'West arch', 'South arch'])), spires: [{ x: 128, z: 128, r: 3.2, h: 30, kind: 'lighthouse' }],
   blocks: [...boat(232, -60, 0xc9402f), ...boat(150, 235, 0x2f6db3), ...boat(-120, 262, 0xf0b429), ...boat(-262, -70, 0xf2f2ee)],
   roads: [[-150, 60, 120, 74, 4], [20, 70, 60, 170, 4]],
   lessons: [{ x: 205, z: -150, r: 60, title: 'Flying over water', text: 'Water can confuse the downward sensors and there is nowhere to land. Stay above 5 m and keep battery in hand.' }],
@@ -234,7 +234,7 @@ const peak: MapDef = {
   height: (x, z) => { const k = level(pz[1], 40, x, z); return k ? peakAt(x, z) * (1 - k) + peakAt(pz[1].x, pz[1].z) * k : peakAt(x, z); },
   course: [[0, 5, -30], [24, 7, -66], [-22, 7, -108], [18, 7, -150], [-30, 7, -196], [16, 7, -238], [-24, 7, -280], [6, 8, -318], [26, 7, -352], [-14, 7, -392], [20, 7, -432], [0, 7, -474]],
   masts: [{ x: 34, z: 34, h: 40, guy: 18 }], turbines: [{ x: -150, z: -40, h: 42, blade: 17 }, { x: -190, z: -110, h: 42, blade: 17 }],
-  arches: pArches, gaps: pArches.map(archGap), spires: [{ x: 60, z: -120, r: 3, h: 17, kind: 'ice' }, { x: -66, z: -150, r: 3.6, h: 21, kind: 'ice' }, { x: 58, z: -262, r: 3, h: 18, kind: 'ice' }, { x: -62, z: -330, r: 3.4, h: 22, kind: 'ice' }],
+  arches: pArches, gaps: pArches.map(archGap(['Upper ice arch', 'Lower ice arch'])), spires: [{ x: 60, z: -120, r: 3, h: 17, kind: 'ice' }, { x: -66, z: -150, r: 3.6, h: 21, kind: 'ice' }, { x: 58, z: -262, r: 3, h: 18, kind: 'ice' }, { x: -62, z: -330, r: 3.4, h: 22, kind: 'ice' }],
   roads: [[-60, -560, 80, -560, 7]], cars: [[-20, -558, 0xb23a35], [40, -562, 0x3a6fb2]],
   lessons: [{ x: 0, z: -60, r: 40, title: 'Flying downhill', text: 'Height on screen is measured from where you took off, so it goes negative on the way down. Judge your clearance by eye.' }, { x: -160, z: -70, r: 70, title: 'Wind turbines ahead', text: 'Blade tips move fast and the air behind them is rough. Keep well clear of the whole circle.' }],
   buildings() { const r = rng(6), out: Building[] = []; for (const x of [-48, -24, 2, 28, 54, 76]) for (const z of [-580, -541]) out.push({ x, z, w: 11 + r() * 3, d: 10 + r() * 2, h: 5.5 + r() * 3, roof: 5, color: [0x8a5a3a, 0xa87850, 0x6d4a34][Math.floor(r() * 3)] }); return out; },
