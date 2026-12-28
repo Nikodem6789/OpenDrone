@@ -18,6 +18,8 @@ import { plan } from '../plan';
 import { Race } from '../sim/race';
 import { Builder, KIND_NAMES, SIZE_NAMES } from '../sim/build';
 import type { GateKind } from '../sim/track';
+import { Job } from '../sim/jobs';
+import type { Mission } from '../sim/mission';
 import type { Flip } from '../sim/fpv';
 import type { MiniMap } from './minimap';
 
@@ -65,6 +67,7 @@ export class Hud {
         btn('acrob', 'Switch between Assisted and Acro', () => this.action('acro'), icon('spin'), r('acroL', h('small'))),
         btn('replayb', 'Instant replay', () => this.go.replay(), icon('replay'), h('small', null, 'Replay')),
         btn('viewb', 'Switch between first, second and third person', () => this.action('view'), icon('view'), r('viewL', h('small'))),
+        btn('thermb', 'Switch the thermal camera on or off', () => this.action('thermal'), icon('heat'), h('small', null, 'Thermal')),
         btn('againb', 'Back to the last gate', () => this.game.retry(), icon('flag'), h('small', null, 'Last gate')),
         btn('lookb', 'Look down at the controller', () => this.action('look'), icon('remote'), r('lookL', h('small')))),
       r('mapbox', h('div.mapbox', null, h('div.ring'), h('div.disc', null, mapC, attC),
@@ -78,7 +81,7 @@ export class Hud {
       btn('params', 'Camera settings', () => this.camera()),
       btn('zoom', 'Zoom', () => this.setZoom(this.game.zoom >= this.maxZoom ? 1 : Math.floor(this.game.zoom) + 1)),
       r('flips', h('div.flips', { role: 'group', 'aria-label': 'Flips' }, ...(['front', 'left', 'right', 'back'] as const).map((k) => h('button.f-' + k, { 'aria-label': `${k} flip`, title: `${k} flip`, onpointerdown: (e: Event) => { e.preventDefault(); this.action(`flip-${k}`); }, onclick: (e: MouseEvent) => { if (!e.detail) this.action(`flip-${k}`); } }, icon('up'))), h('span', null, 'Flip'))),
-      r('cross', h('div.cross')), r('trick', h('div.trick', { role: 'status' })), r('split', h('div.split', { role: 'status' })), r('bigt', h('div.bigt', { role: 'status' })), r('coach', h('p.coach')), r('build', h('div.build')), r('board', h('ol.board', { 'aria-hidden': 'true' })), r('mark', h('div.mark', { 'aria-hidden': 'true' }, h('i'), h('span'))), r('spot', h('div.spot', { 'aria-hidden': 'true' }, h('i'), h('span'))),
+      r('cross', h('div.cross')), r('trick', h('div.trick', { role: 'status' })), r('split', h('div.split', { role: 'status' })), r('frames', h('div.frames', { 'aria-hidden': 'true' })), r('bigt', h('div.bigt', { role: 'status' })), r('coach', h('p.coach')), r('build', h('div.build')), r('board', h('ol.board', { 'aria-hidden': 'true' })), r('mark', h('div.mark', { 'aria-hidden': 'true' }, h('i'), h('span'))), r('spot', h('div.spot', { 'aria-hidden': 'true' }, h('i'), h('span'))),
       btn('cool', 'Watch the replay', () => this.go.replay(), icon('replay'), 'Watch replay'), r('rbar', h('div.rbar')),
       r('turtle', h('div.lock.turtle', { role: 'status', hidden: true }, h('div.tortoise', { 'aria-hidden': 'true' }, icon('spin')), h('span', null, h('b', null, 'On its back'), r('turtleh', h('span'))))),
       r('launch', h('div.launch', null, r('tip', h('p.tip')), r('hint', h('p')),
@@ -248,7 +251,8 @@ export class Hud {
   }
 
   action(a: Action) {
-    const g = this.game; startAudio(); const b = g.mission instanceof Builder ? g.mission : null;
+    const g = this.game; startAudio(); if (g.mission?.thermal && (a === 'look' || a === 'thermal')) { g.thermal = !g.thermal; if (g.thermal && g.seat !== 'first') g.seat = 'first'; sfx('mode'); return; } if (a === 'thermal') return; if (a === 'shutter' && g.act()) return; const b = g.mission instanceof Builder ? g.mission : null;
+    if (g.mission && !b && (a === 'rth' || a === 'takeoff')) { if (a === 'takeoff' && !g.airborne) g.takeoff(); return; }
     if (b && ['shutter', 'takeoff', 'undo', 'rth', 'kind'].includes(a)) {
       if (a === 'shutter' || a === 'takeoff') { const no = b.place(); if (no) { this.toast(no); sfx('miss'); } else { sfx('snap'); this.toast(`Gate ${b.gates.length}`); } } else if (a === 'kind') { const k = Object.keys(KIND_NAMES) as GateKind[]; b.change({ kind: k[(k.indexOf(b.kind) + 1) % k.length] }); this.tools(); sfx('tick'); } else if (b.remove()) { sfx('drop'); this.toast('Gate removed'); } return;
     }
@@ -291,7 +295,7 @@ export class Hud {
   sync() {
     const s = settings;
     // A laptop with a touch screen gets the sticks while it is touched, and loses them with the next key.
-    this.feed.classList.toggle('sticks', this.input.source !== 'pad' && (s.sticks || (!touch && this.input.source === 'touch'))); this.feed.style.setProperty('--ss', String(s.stickSize / 100)); this.slow = 1; this.feed.classList.toggle('fpv', this.game.isFpv); this.feed.classList.toggle('norules', !this.game.rulesOn); this.feed.classList.toggle('notrain', !this.game.training); this.feed.classList.toggle('event', !!this.game.mission); this.feed.classList.toggle('racing', this.game.mission instanceof Race); this.feed.classList.toggle('building', this.game.mission instanceof Builder); this.tools(); this.$.grid.classList.toggle('on', s.grid);
+    this.feed.classList.toggle('sticks', this.input.source !== 'pad' && (s.sticks || (!touch && this.input.source === 'touch'))); this.feed.style.setProperty('--ss', String(s.stickSize / 100)); this.slow = 1; this.feed.classList.toggle('fpv', this.game.isFpv); this.feed.classList.toggle('norules', !this.game.rulesOn); this.feed.classList.toggle('notrain', !this.game.training); this.feed.classList.toggle('event', !!this.game.mission); this.feed.classList.toggle('racing', this.game.mission instanceof Race); this.feed.classList.toggle('building', this.game.mission instanceof Builder); this.feed.classList.toggle('working', !!this.game.mission?.act); this.feed.classList.toggle('jobbing', this.game.mission instanceof Job); this.feed.classList.toggle('warm', !!this.game.mission?.thermal); this.tools(); this.$.grid.classList.toggle('on', s.grid);
     this.$.mapbox.dataset.state = this.mapState; this.$.mapmin.classList.toggle('on', this.mapState === 'min');
     this.$.mapbox.classList.toggle('att', this.showAtt); this.slow = 1;
   }
@@ -307,9 +311,16 @@ export class Hud {
     const v = g.pos.clone().project(g.camera); if (v.z > 1 || Math.abs(v.x) > 1 || Math.abs(v.y) > 1) { e.classList.remove('on'); return; }
     e.style.left = `${(v.x + 1) * 50}%`; e.style.top = `${(1 - v.y) * 50}%`; e.lastChild!.textContent = `${dist(d)} ${distUnit()}`;
   }
+  /** Frames around the things a job is about. */
+  private frame() {
+    const g = this.game, box = this.$.frames, list = g.replay || g.over || !g.mission ? [] : (g.mission.marks ?? []).slice(0, 12), near = list.reduce((a, m) => Math.min(a, g.pos.distanceTo(m.at as Vector3)), 1e9); while (box.children.length < list.length) box.append(h('div', null, h('i'), h('span'))); [...box.children].forEach((e, i) => {
+      const m = list[i], s = (e as HTMLElement).style; if (!m) { s.display = 'none'; return; } const v = new Vector3(m.at.x, m.at.y, m.at.z), d = v.distanceTo(g.camera.position), eye = v.clone().applyMatrix4(g.camera.matrixWorldInverse), p = v.project(g.camera); let x = p.x, y = p.y; if (eye.z > 0) { x = -x; y = -y; } const out = eye.z > 0 || Math.abs(x) > 0.94 || Math.abs(y) > 0.9; if (out) { const k = Math.max(Math.abs(x) / 0.9, Math.abs(y) / 0.8, 1e-3); x /= k; y /= k; }
+      const px = out ? 26 : Math.max(26, Math.min(300, (m.r / Math.max(0.5, d) / Math.tan((g.camera.fov * Math.PI) / 360)) * this.feed.clientHeight * 0.5)); s.display = ''; s.left = `${(x + 1) * 50}%`; s.top = `${(1 - y) * 50}%`; s.setProperty('--w', `${px}px`); s.setProperty('--f', `${Math.round((m.fill ?? 0) * 100)}%`); const cls = `${m.tone}${out ? ` out${g.pos.distanceTo(m.at as Vector3) <= near + 0.01 ? '' : ' far'}${x < -0.7 ? ' l' : x > 0.7 ? ' r' : ''}` : ''}${m.fill !== undefined && !out ? ' ring1' : ''}`; if (e.className !== cls) e.className = cls; const t = `${m.text ? `${m.text}, ` : ''}${dist(d)} ${distUnit()}`; if (e.lastChild!.textContent !== t) e.lastChild!.textContent = t;
+    });
+  }
   /** Points at the next ring or star, or at the edge of the screen when it is out of view. */
   private point() {
-    const g = this.game, t = g.replay ? null : g.target, m = this.$.mark; m.classList.toggle('on', !!t && g.running); if (!t) return;
+    const g = this.game, t = g.replay || g.mission?.marks?.length ? null : g.target, m = this.$.mark; m.classList.toggle('on', !!t && g.running); if (!t) return;
     const v = new Vector3(t.x, t.y, t.z), local3 = v.clone().applyMatrix4(g.camera.matrixWorldInverse), p = v.project(g.camera); let x = p.x, y = p.y; if (local3.z > 0) { x = -x; y = -y; }
     const out = local3.z > 0 || Math.abs(x) > 0.86 || Math.abs(y) > 0.7; if (out) { const k = Math.max(Math.abs(x) / 0.86, Math.abs(y) / 0.7, 1e-3); x /= k; y /= k; }
     m.classList.toggle('out', out); m.style.left = `${(x + 1) * 50}%`; m.style.top = `${(1 - y) * 50}%`; (m.firstChild as HTMLElement).style.transform = out ? `rotate(${Math.atan2(x * g.camera.aspect, y)}rad)` : '';
@@ -324,7 +335,7 @@ export class Hud {
 
   update(dt: number) {
     const g = this.game, $ = this.$, set = (k: string, t: string) => { if ($[k].textContent !== t) $[k].textContent = t; };
-    this.point(); if (this.coolT > 0 && (this.coolT -= dt) <= 0) $.cool.classList.remove('on');
+    this.point(); this.frame(); if (this.coolT > 0 && (this.coolT -= dt) <= 0) $.cool.classList.remove('on');
     if (this.toastT > 0 && g.replay) { if ((this.toastT -= dt) <= 0) $.toast.classList.remove('on'); }
     if (g.replay) {
       const R = g.replay; if ($.rplay.dataset.k !== String(R.playing)) { $.rplay.dataset.k = String(R.playing); $.rplay.replaceChildren(icon(R.playing ? 'pause' : 'play')); }
@@ -365,11 +376,11 @@ export class Hud {
     $.lockd.style.setProperty('--u', `${Math.round(g.unlock * 100)}%`); this.point2();
     const pad = this.input.source === 'pad' ? this.input.pads.kind : null; if (ready && pad) set('hint', pad === 'radio' ? (g.isFpv ? 'Raise the throttle to take off' : 'Push the throttle up to take off') : `${buttonName(pad, 0)}: take off. ${g.isFpv ? 'D-pad: flips' : `${buttonName(pad, 1)}: return home`}. ${buttonName(pad, 9)}: pause`); else if (ready) set('hint', settings.sticks ? 'Left: height and turn. Right: move.' : g.isFpv ? 'W A S D: height and turn. Arrows: move. Shift + arrows: flips.' : 'W A S D: height and turn. Arrows: move. H: return home.');
     const w = [...g.violations].sort((a, c) => g.referee.remaining(a.id) - g.referee.remaining(c.id))[0];
-    let alert = '', left = '', cls = ''; const a = g.over || g.dead ? null : this.pick(g.time), rest = g.over || g.dead ? 0 : S.alerts.length + g.violations.length - (w || a ? 1 : 0);
+    let alert = '', left = '', cls = ''; const a = g.over || g.dead || (M && !S.alerts.some((q) => q.level === 3)) ? null : this.pick(g.time), rest = g.over || g.dead || M ? 0 : S.alerts.length + g.violations.length - (w || a ? 1 : 0);
     if (w && !g.over) { alert = w.title; left = `Strike in ${Math.ceil(g.referee.remaining(w.id))}`; cls = 'red'; if (w.basis === 'advice') alert += ' (safety advice)'; }
     else if (a) { alert = a.text; cls = a.level === 3 ? 'red' : a.level === 2 ? 'amber' : 'blue'; if (rest) left = `+${rest}`; }
     else if (rest) { alert = ' '; left = String(rest); cls = 'amber mini'; }
-    else if (M) { const pad = this.input.source === 'pad'; $.coach.hidden = !(M.wait > 0 && !g.over); set('coach', M instanceof Builder ? '' : pad ? 'Left stick: height and turn. Right stick: move. B: back to the last gate.' : settings.sticks ? 'Left: height and turn. Right: move.' : 'W A S D: height and turn. Arrows: move. R: back to the last gate.'); alert = g.over ? '' : M.wait > 0 ? M.brief : M.note ?? ''; cls = alert ? 'blue' : ''; }
+    else if (M) { const pad = this.input.source === 'pad'; $.coach.hidden = !(M.wait > 0 && !g.over); set('coach', M instanceof Builder ? '' : M instanceof Job ? (M.button ? (pad ? `X: ${M.button.toLowerCase()}` : settings.sticks ? `White button: ${M.button.toLowerCase()}` : `Space: ${M.button.toLowerCase()}${M.thermal ? '. L: thermal camera' : ''}`) : pad || settings.sticks ? 'Left stick: height and turn. Right stick: move.' : 'W A S D: height and turn. Arrows: move.') : pad ? 'Left stick: height and turn. Right stick: move. B: back to the last gate.' : settings.sticks ? 'Left: height and turn. Right: move.' : 'W A S D: height and turn. Arrows: move. R: back to the last gate.'); alert = g.over ? '' : M.wait > 0 ? M.brief : M.note ?? ''; cls = alert ? 'blue' : ''; }
     else if (!g.airborne && !g.over && g.flightTime === 0 && g.rulesOn) { alert = `${g.region.name} rules apply`; cls = 'blue'; }
     else if (!g.airborne && !g.over && g.flightTime === 0) { alert = run ? { race: 'Fly through every ring. The clock starts at the first one.', tricks: '90 seconds of tricks. The clock starts when you take off.', stars: 'Collect stars. Each one adds time.', free: '' }[run.mode] : 'No rules. Fly anywhere'; cls = 'blue'; }
     const key = alert + left; if ($.alert.dataset.k !== key) { $.alert.dataset.k = key; $.alert.className = `alert ${cls}`; $.alert.replaceChildren(...(alert ? [icon('alert'), ...(alert.trim() ? [h('span', null, alert)] : []), ...(left ? [h('b', null, left)] : [])] : [])); if (cls.endsWith('mini')) $.alert.setAttribute('aria-label', `${left} warnings`); else $.alert.removeAttribute('aria-label'); }
@@ -379,10 +390,10 @@ export class Hud {
     const ex = this.manual ? `ISO ${this.iso} 1/${this.shutter}` : `EV ${this.ev > 0 ? '+' : ''}${this.ev}`;
     set('params', this.rec ? `● ${new Date(performance.now() - this.rec.at).toISOString().slice(14, 19)}` : `${{ photo: 'Photo', burst: 'Burst', timer: 'Interval', video: 'Video' }[this.shoot]}  ${ex}`);
     const si = this.shoot === 'video' ? 'video' : 'photo'; if ($.shootI.dataset.k !== this.shoot) { $.shootI.dataset.k = this.shoot; $.shootI.innerHTML = icons[si] + (this.shoot === 'burst' ? '<small>3</small>' : this.shoot === 'timer' ? '<small>5s</small>' : ''); }
-    $.shutter.className = `shutter ${si} ${this.rec || this.timer ? 'busy' : ''}`; set('camL', this.manual ? 'M' : 'A');
+    const tag = M?.button ?? 'Shutter'; if ($.shutter.title !== tag) { $.shutter.title = tag; $.shutter.setAttribute('aria-label', tag); } $.thermb.classList.toggle('active', g.thermal); $.shutter.className = `shutter ${si} ${this.rec || this.timer ? 'busy' : ''}`; set('camL', this.manual ? 'M' : 'A');
     $.windw.classList.toggle('on', plan.wind >= 5.5);
 
     const home = g.atom.home, d = { x: g.pos.x, z: g.pos.z, yaw: g.yaw, home };
-    if (this.mapState !== 'min') { if (this.showAtt) this.map.attitude(this.$.attC as HTMLCanvasElement, { ...d, ...g.attitude }); else this.map.draw(this.$.mapC as HTMLCanvasElement, { ...d, people: g.people, next: g.target, big: this.mapState === 'big', planes: g.view.planes.list, ...(M instanceof Builder ? { course: M.gates, loop: M.laps > 1 } : M instanceof Race ? { course: M.track.gates, loop: M.track.loop, others: M.pilots.map((q, i) => ({ ...M.spot(i), color: q.color })) } : {}) }); }
+    if (this.mapState !== 'min') { if (this.showAtt) this.map.attitude(this.$.attC as HTMLCanvasElement, { ...d, ...g.attitude }); else this.map.draw(this.$.mapC as HTMLCanvasElement, { ...d, people: g.people, next: g.target, big: this.mapState === 'big', planes: g.view.planes.list, ...(M instanceof Job ? { others: ((M as Mission).marks ?? []).map((q) => ({ ...q.at, color: { go: 0xffc928, good: 0x35c46a, bad: 0xff3d5a, calm: 0xffffff }[q.tone] })), area: M.area } : M instanceof Builder ? { course: M.gates, loop: M.laps > 1 } : M instanceof Race ? { course: M.track.gates, loop: M.track.loop, others: M.pilots.map((q, i) => ({ ...M.spot(i), color: q.color })) } : {}) }); }
   }
 }

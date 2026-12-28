@@ -24,6 +24,7 @@ import { careerPanel } from './ui/career';
 import { built, challenge as dare } from './ui/mytracks';
 import { Builder } from './sim/build';
 import { unpack } from './share';
+import { eventOf } from './sim/events';
 import { starsTotal } from './career';
 
 const app = document.getElementById('app')!;
@@ -206,7 +207,7 @@ function start() {
     requestAnimationFrame(loop);
   };
   requestAnimationFrame(loop);
-  if (location.hash === '#debug') Object.defineProperty(Object.assign(window, { game, hud, settings, input }), 'bench', { get: () => bench });
+  if (location.hash === '#debug') Object.defineProperty(Object.assign(window, { game, hud, settings, input, plan, eventOf }), 'bench', { get: () => bench });
 }
 // Let the loading message appear before the heavy setup starts.
 requestAnimationFrame(() => setTimeout(start, 30));

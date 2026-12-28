@@ -13,7 +13,7 @@ const fpv = () => craftOf(plan.craft).kind === 'fpv';
 /** What a device has without any controller. */
 const REST = touchScreen ? 'touch' : 'keys';
 
-export type Action = 'takeoff' | 'rth' | 'view' | 'shutter' | 'V' | 'N' | 'S' | 'slower' | 'faster' | 'acro' | 'gimbal' | 'pause' | 'mapsize' | 'zoomin' | 'zoomout' | 'restart' | 'replay' | 'look' | 'arm' | 'disarm' | 'undo' | 'kind' | `flip-${Flip}`;
+export type Action = 'takeoff' | 'rth' | 'view' | 'shutter' | 'V' | 'N' | 'S' | 'slower' | 'faster' | 'acro' | 'gimbal' | 'pause' | 'mapsize' | 'zoomin' | 'zoomout' | 'restart' | 'replay' | 'look' | 'arm' | 'disarm' | 'undo' | 'kind' | 'thermal' | `flip-${Flip}`;
 /** What a controller does while a menu is open. */
 export type Menu = Way | 'press' | 'release' | 'back' | 'start';
 const KEYS: Record<string, Action> = { KeyT: 'takeoff', KeyH: 'rth', KeyV: 'view', Space: 'shutter', Digit1: 'V', Digit2: 'N', Digit3: 'S', KeyF: 'acro', KeyC: 'gimbal', Escape: 'pause', KeyM: 'mapsize', KeyR: 'restart', KeyP: 'replay', KeyL: 'look', KeyZ: 'undo', Backspace: 'undo', KeyG: 'kind' };

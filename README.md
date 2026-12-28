@@ -25,6 +25,7 @@ npm run build:single   # one HTML file in dist-single/ that opens offline
 ## How it plays:
 
 - **Career:** five cups with fifteen race tracks. You race laps against up to four other pilots, each with their own style, through gates, rings, dive gates and around flags. Rivals follow how fast you fly, or you pick Easy, Normal or Hard. First place wins three stars, and stars open the next cup. After a crash you go on from the last gate.
+- **Jobs:** thirteen kinds of work with their own stars. Film a rally car, a speedboat and a skier, carry parcels on a swinging rope, find lost hikers with a thermal camera, photograph turbines and bridges, catch rogue drones with a net, drop water on a forest fire, and pop runaway balloons.
 - **Your own tracks:** build a race track by flying it. Wherever you want a gate, ring, dive gate or flag, you place one. Then test it and keep it.
 - **Challenge a friend:** after any race the game makes a link. Whoever opens it races your ghost in the browser, on any track, also on one you built. The track and the flight are in the link itself, so nothing is stored on a server.
 - **Games:** fly free, race through the rings against the ghost of your best run, score tricks for 90 seconds, or collect stars before time runs out. Each has bronze, silver and gold.

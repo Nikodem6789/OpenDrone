@@ -33,6 +33,8 @@ import type { Cue, Flying, Mission, Spawn } from './sim/mission';
 import { Race } from './sim/race';
 import { Builder } from './sim/build';
 import { Trace } from './share';
+import { makeJob } from './sim/jobs';
+import type { World } from './sim/mission';
 import { flownOf, keepRun } from './tracks';
 import { pipes } from './sim/track';
 import type { Quad } from './sim/craft';
@@ -196,11 +198,11 @@ export class Game {
   /** Sets up an event: what stands there, who takes part, and where the drone starts. */
   private stage2(e: Event | null) {
     this.scenery?.dispose(); this.scenery = null; this.mission = null; this.lost = null; this.hold = 0; let from: { x: number; z: number } = HOME;
-    if (e) { this.mission = e.kind === 'build' ? new Builder(e.map, (p) => { const n = this.colliders.nearest([p.x, p.y, p.z]); return n ? n.d : 20; }, e.old) : new Race(e.track, this.craft as Quad, e.kind === 'race' ? e.field ?? fieldFor(e) : { pilots: [], marks: [], band: 0, seed: 1, ghosts: e.ghosts.map((g) => ({ name: g.name, color: g.color, way: new Trace(g.run) })) }); if (e.kind !== 'build') from = { x: this.mission.start.x - Math.sin(this.mission.start.a) * 5 + Math.cos(this.mission.start.a) * 5.5, z: this.mission.start.z + Math.cos(this.mission.start.a) * 5 + Math.sin(this.mission.start.a) * 5.5 }; }
+    if (e) { this.mission = e.kind === 'job' ? makeJob(e.spec, this.world, e.map) : e.kind === 'build' ? new Builder(e.map, (p) => { const n = this.colliders.nearest([p.x, p.y, p.z]); return n ? n.d : 20; }, e.old) : new Race(e.track, this.craft as Quad, e.kind === 'race' ? e.field ?? fieldFor(e) : { pilots: [], marks: [], band: 0, seed: 1, ghosts: e.ghosts.map((g) => ({ name: g.name, color: g.color, way: new Trace(g.run) })) }); if (e.kind !== 'build' && e.kind !== 'job') from = { x: this.mission.start.x - Math.sin(this.mission.start.a) * 5 + Math.cos(this.mission.start.a) * 5.5, z: this.mission.start.z + Math.cos(this.mission.start.a) * 5 + Math.sin(this.mission.start.a) * 5.5 }; }
     // You stand next to the start with your controller.
     const dy = L.terrain(from.x, from.z) - L.terrain(HOME.x, HOME.z); Object.assign(L.PILOT, from); this.view.pilot.position.set(from.x - HOME.x, dy, from.z - HOME.z);
     const M = this.mission; this.colliders.setExtra(M instanceof Race ? M.track.gates.flatMap((g) => pipes(g).map(({ a, b }) => ({ t: 'rod' as const, a: [a.x, a.y, a.z] as [number, number, number], b: [b.x, b.y, b.z] as [number, number, number], r: 0.09, label: g.kind === 'flag' ? 'a flag' : 'a gate' }))) : []);
-    if (!M) return; this.scenery = viewOf(M, this.detail, Math.max(0.5, this.craft.size), (o) => this.view.finish(o)); if (this.scenery) { this.view.finish(this.scenery.root); this.view.scene.add(this.scenery.root); } this.place(M.start); this.armed = true;
+    if (!M) return; this.scenery = viewOf(M, this.detail, Math.max(0.5, this.craft.size), (o) => this.view.finish(o), e!); this.thermal = false; if (this.scenery) { this.view.finish(this.scenery.root); this.view.scene.add(this.scenery.root); } this.place(M.start); this.armed = true;
   }
   /** Puts the drone somewhere, standing or hovering, with everything else at rest. */
   private place(s: Spawn) {
@@ -211,12 +213,26 @@ export class Game {
   }
   /** Back to the last gate, by yourself or after a crash. */
   retry() { const M = this.mission, to = M && !M.outcome && M.wait <= 0 && !this.lost && !this.over ? M.back() : null; if (!to) return; this.lost = { t: 0.25, to }; this.jolt = 0.4; }
+  /** What events may ask about the map. */
+  private world: World = {
+    hit: (p, r) => this.colliders.hit([p.x, p.y, p.z], r, this.time), floor: (x, y, z) => this.colliders.support(x, y, z), blocked: (a, b) => this.colliders.blocked([a.x, a.y, a.z], [b.x, b.y, b.z]), wind: this.wind,
+    room: (p) => { const n = this.colliders.nearest([p.x, p.y, p.z]); return Math.min(20, n ? n.d : 20, Math.max(0, p.y - L.terrain(p.x, p.z))); },
+  };
+  /** The camera shows how warm things are. */
+  private hot = false; get thermal() { return this.hot; } set thermal(v: boolean) { this.hot = v && !!this.mission?.thermal; this.scenery?.heat?.(this.hot); }
+  /** The button that takes photos does the work in some events. True when it did. */
+  act(): boolean { const M = this.mission; if (!M?.act || this.over || this.lost) return false; this.cue(M.act(this.flying())); this.wrap(); return true; }
+  private cue(l: Cue[]) { for (const c of l) { if (c.sound) sfx(c.sound, c.k); if (c.say) this.onToast(c.say); if (c.big || c.split) this.onCue(c); } }
   private flying(): Flying { const c = this.camera; return { pos: this.pos, vel: this.vel, q: this.isFpv ? this.fpv.q : this.turn(new T.Quaternion()), yaw: this.yaw, flying: this.airborne, agl: this.agl, sticks: this.sticks, look: c.getWorldDirection(new T.Vector3()) }; }
   /** One step of an event. */
   private play(from: T.Vector3) {
-    const M = this.mission; if (!M || this.over) return; const was = M.wait; for (const c of M.step(from, this.flying(), STEP)) { if (c.sound) sfx(c.sound, c.k); if (c.say) this.onToast(c.say); if (c.big || c.split) this.onCue(c); }
+    const M = this.mission; if (!M || this.over) return; const was = M.wait; this.cue(M.step(from, this.flying(), STEP)); if (M.pull) this.vel.addScaledVector(M.pull, STEP * 0.6);
     if (was > 0 && M.wait <= 0) { this.startFlight(); if (!this.isFpv) this.atom.takeoff(); else if (!(this.input.low && settings.acro)) this.fpv.launch(); }
-    if (M.outcome && plan.event) {
+    this.wrap();
+  }
+  /** An event that is over gets written down and shown. */
+  private wrap() {
+    const M = this.mission; if (M?.outcome && plan.event && !this.over) {
       const won = settle(plan.event, M.outcome); if (M instanceof Race) { if (plan.event.kind === 'race') learn(plan.event, M.time); keepRun(plan.event.kind === 'race' ? M.track.id : plan.event.id, plan.event.craft, flownOf(M.time, M.splits, M.trace)); } this.earn(won.xp);
       this.over = { kind: 'finish', title: won.title, detail: won.text, lesson: '', strikes: [], won }; this.wreck = 1.6; saveStats();
     }
@@ -401,7 +417,7 @@ export class Game {
   }
 
   private physics(dt: number) {
-    if (this.mission && this.mission.wait > 0) return;
+    if (this.mission && this.mission.wait > 0) return; if (this.mission && !this.isFpv && this.atom.phase === 'ground') this.atom.phase = 'idle';
     if (this.lost) { const l = this.lost; if ((l.t -= dt) > 0) { if (this.pos.y > this.colliders.support(this.pos.x, this.pos.y, this.pos.z) + 0.1) this.drop(dt); return; } this.lost = null; this.jolt = 0; this.place(l.to); this.hold = 0.7; sfx('note'); return; }
     // Put back in the air, the drone waits a moment. With a real throttle it waits until that is up.
     if (this.hold > 0) { this.hold -= dt; if (this.isFpv && this.input.low && settings.acro && this.fpv.wanted(this.sticks.throttle) < 7) this.hold = Math.max(this.hold, 0.05); return; }
@@ -603,7 +619,7 @@ export class Game {
     if (!this.over) this.wreckSpin.identity();
     const on = this.running && !this.paused && !this.over && !this.dead && !this.lost && (this.fallen ? this.fallen.state === 'turn' : this.airborne || this.armed); if (this.jolt > 0) this.jolt -= dt;
     this.spin += ((on ? 1 : 0) - this.spin) * Math.min(1, dt * 6);
-    this.between(); this.pose(dt); this.showGhost(); this.scenery?.show(this.mission!.state, this.over || this.paused ? 0 : STEP - this.acc, this.time, dt, this.camera); this.film(); this.view.update(this.time, dt, this.at, this.camera.position, this.wind, this.run); this.spot();
+    this.between(); this.pose(dt); this.showGhost(); this.scenery?.show(this.mission!.state, this.over || this.paused ? 0 : STEP - this.acc, this.time, dt, this.camera, this.at); this.film(); this.view.update(this.time, dt, this.at, this.camera.position, this.wind, this.run); this.spot();
     if (this.running && !this.paused && (!this.over || this.wreck > 0)) this.tape.add(this.time, (r) => this.keep(r));
     this.listen(on || (this.running && !this.paused && this.wreck > 0));
     this.fresh = !this.stall(dt); if (this.fresh) this.render(); this.adapt(real, began);
@@ -707,7 +723,7 @@ export class Game {
       }
       this.track.copy(floor(at)); c.position.copy(this.track); c.up.set(0, 1, 0); c.lookAt(p.x, p.y + 0.05, p.z);
     }
-    if (this.scenery) { const e = this.mission!.state.slice(); e.forEach((_, i) => (e[i] = a[F.event + i] + (b[F.event + i] - a[F.event + i]) * k)); this.scenery.show(e, 0, R.t, dt * R.speed, c); }
+    if (this.scenery) { const e = this.mission!.state.slice(); e.forEach((_, i) => (e[i] = a[F.event + i] + (b[F.event + i] - a[F.event + i]) * k)); this.scenery.show(e, 0, R.t, dt * R.speed, c, p); }
     this.rig.root.visible = false; this.view.pilot.visible = c.position.distanceTo(this.eyes) > 0.5; c.updateProjectionMatrix(); L.walkPeople(this.people, R.t); this.view.update(R.t, dt * R.speed, p, c.position, this.wind, this.run && Object.assign(Object.create(this.run) as Run, { next: a[F.next] })); this.sound(R.playing ? a[F.spin] : 0, R.speed, c.position.distanceTo(p), 1); this.render();
   }
   /** Pulls a camera towards the drone until nothing solid is in between. */
@@ -717,7 +733,7 @@ export class Game {
 
   /** Draws another scene, like the workbench, with the same picture quality. */
   draw(scene: T.Scene, camera: T.PerspectiveCamera, exposure: number) { this.renderer.toneMappingExposure = exposure; this.stage.render(scene, camera, this.detail); }
-  render() { this.renderer.toneMappingExposure = 0.62 * this.exposure; this.stage.render(this.view.scene, this.camera, this.detail, this.isFpv && this.seat === 'first' && this.running && !this.over && !this.dead && !this.replay ? 0.16 : 0); }
+  render() { this.renderer.toneMappingExposure = 0.62 * this.exposure; this.stage.render(this.view.scene, this.camera, this.detail, this.isFpv && this.seat === 'first' && this.running && !this.over && !this.dead && !this.replay ? 0.16 : 0, this.thermal && this.seat === 'first' && !this.replay); }
 
   /** Where the drone is drawn. Physics runs in fixed steps, so the picture shows a point between the last two and never stutters. */
   private at = new T.Vector3(); private atQ = new T.Quaternion(); private atYaw = 0; private was = new T.Vector3(); private wasQ = new T.Quaternion(); private wasYaw = 0;

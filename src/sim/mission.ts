@@ -15,6 +15,13 @@ export interface Outcome {
   /** What is kept as your best, and how it is written. */ value: number; better: 'low' | 'high'; show: (v: number) => string;
   /** Everyone who took part, best first. */ table?: { name: string; color: number; time: string; you: boolean }[];
 }
+/** A frame drawn around something on the screen. r is its size in metres, fill a ring from 0 to 1. */
+export interface Mark { at: { x: number; y: number; z: number }; r: number; tone: 'go' | 'good' | 'bad' | 'calm'; text?: string; fill?: number }
+/** What an event may ask about the world around it. */
+export interface World {
+  /** What a ball touches, or null. */ hit(p: Mark['at'], r: number): string | null; /** Highest thing below a point that can hold something. */ floor(x: number, y: number, z: number): number;
+  /** Open air around a point, in metres. */ room(p: Mark['at']): number; /** Something solid is in between. */ blocked(a: Mark['at'], b: Mark['at']): boolean; wind: Vector3;
+}
 /** Numbers that say all there is to draw. They are also written down for replays. */
 export const STATE = 40;
 
@@ -37,8 +44,18 @@ export interface Mission {
   readonly line: string;
   /** A second line below it, for example what is close by. */
   readonly note?: string;
-  /** Push of something that hangs from the drone or pulls at it, in m/s². */
-  pull?(f: Flying, dt: number): Vector3 | null;
+  /** Frames around things that matter. */
+  readonly marks?: Mark[];
+  /** The button for photos and other things was pressed. */
+  act?(f: Flying): Cue[];
+  /** What that button does here. */
+  readonly button?: string;
+  /** The drone has a thermal camera. */
+  readonly thermal?: boolean;
+  /** Where you have to search. */
+  readonly area?: { x: number; z: number; r: number };
+  /** Something that hangs from the drone pulls at it, in m/s². */
+  readonly pull?: Vector3;
 }
 export const NOTHING: Cue[] = [];
 export const clock = (s: number, digits = 2) => { const m = Math.floor(s / 60), r = (s - m * 60).toFixed(digits); return m ? `${m}:${r.padStart(digits ? 3 + digits : 2, '0')}` : r; };

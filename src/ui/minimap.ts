@@ -41,7 +41,7 @@ export class MiniMap {
       g.fill(); g.stroke();
     }
   }
-  draw(cv: HTMLCanvasElement, d: { x: number; z: number; yaw: number; home: { x: number; z: number }; people: L.Person[]; next: { x: number; z: number } | null; big: boolean; planes?: Plane[]; /** A race: its gates, and the other pilots. */ course?: { x: number; z: number }[]; loop?: boolean; others?: { x: number; z: number; color: number }[] }) {
+  draw(cv: HTMLCanvasElement, d: { x: number; z: number; yaw: number; home: { x: number; z: number }; people: L.Person[]; next: { x: number; z: number } | null; big: boolean; planes?: Plane[]; /** A race: its gates, and the other pilots. */ course?: { x: number; z: number }[]; loop?: boolean; others?: { x: number; z: number; color: number }[]; /** Where to search. */ area?: { x: number; z: number; r: number } }) {
     const w = cv.clientWidth, H = cv.clientHeight, dpr = Math.min(2, devicePixelRatio); if (!w) return;
     if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(H * dpr); }
     const g = cv.getContext('2d')!, k = d.big ? 0.42 : 0.55;
@@ -49,6 +49,7 @@ export class MiniMap {
     const P = (x: number, z: number): [number, number] => [w / 2 + (x - d.x) * k, H / 2 + (z - d.z) * k];
     const [ox, oz] = P(-HALF, -HALF); g.drawImage(this.withZones, ox, oz, L.WORLD * k, L.WORLD * k);
     if (d.course?.length) { g.lineJoin = 'round'; for (const [c, q] of [['#16224f', 5], ['#fff', 2.5]] as const) { g.strokeStyle = c; g.lineWidth = q; g.beginPath(); for (const p of d.course) g.lineTo(...P(p.x, p.z)); if (d.loop) g.closePath(); g.stroke(); } }
+    if (d.area) { const [x, y] = P(d.area.x, d.area.z); g.beginPath(); g.arc(x, y, d.area.r * k, 0, 7); g.fillStyle = 'rgba(255,201,40,.22)'; g.fill(); g.lineWidth = 2.5; g.strokeStyle = '#ffc928'; g.stroke(); }
     g.fillStyle = '#3b3f8f'; for (const p of d.people) if (!p.crowd) { const [x, y] = P(p.x, p.z); g.fillRect(x - 1, y - 1, 2, 2); }
     for (const p of d.planes ?? []) { const [x, y] = P(p.x, p.z), s = p.kind === 'light' ? 6 : 9; if (p.y > 900 || x < -12 || y < -12 || x > w + 12 || y > H + 12) continue; g.save(); g.translate(x, y); g.rotate(p.heading); g.beginPath(); for (const [a, b] of PLANE) g.lineTo(a * s, b * s); g.closePath(); g.lineWidth = 2.5; g.strokeStyle = '#16224f'; g.stroke(); g.fillStyle = '#fff'; g.fill(); g.restore(); }
     for (const o of d.others ?? []) { const [x, y] = P(o.x, o.z); g.beginPath(); g.arc(x, y, 5, 0, 7); g.fillStyle = `#${o.color.toString(16).padStart(6, '0')}`; g.fill(); g.lineWidth = 2; g.strokeStyle = '#16224f'; g.stroke(); }

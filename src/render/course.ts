@@ -14,7 +14,7 @@ export function tint(g: T.BufferGeometry, color: number) { const q = g.index ? g
 export const merged = (l: T.BufferGeometry[]) => mergeGeometries(l)!;
 
 /** What draws an event. It is shown from the same numbers in flight and in a replay. */
-export interface MissionView { readonly root: T.Object3D; /** lag: seconds between the picture and the last step of the flight. */ show(s: Float32Array, lag: number, time: number, dt: number, eye: T.PerspectiveCamera): void; /** Other motors you can hear: how far away, and how their movement shifts the pitch. */ heard?(ear: T.Vector3): Heard[]; dispose(): void }
+export interface MissionView { readonly root: T.Object3D; /** lag: seconds between the picture and the last step of the flight. at: where the drone is drawn. */ show(s: Float32Array, lag: number, time: number, dt: number, eye: T.PerspectiveCamera, at: T.Vector3): void; /** Shows warm things as warm, for the thermal camera. */ heat?(on: boolean): void; /** Other motors you can hear: how far away, and how their movement shifts the pitch. */ heard?(ear: T.Vector3): Heard[]; dispose(): void }
 export interface Heard { far: number; shift: number; load: number }
 
 interface Built { root: T.Group; led: T.MeshBasicMaterial; hint: T.Object3D | null }
