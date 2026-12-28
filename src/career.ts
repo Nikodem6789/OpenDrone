@@ -4,6 +4,7 @@ import { craftOf, type Quad } from './sim/craft';
 import type { Outcome, Stars } from './sim/mission';
 import { par, type Field } from './sim/race';
 import { load, save, settings, touch } from './store';
+import { dayXp, keepDay, streak, today } from './today';
 import { runOf } from './tracks';
 import type { Flown } from './share';
 
@@ -19,10 +20,14 @@ export const flown = (id: string) => id in mine.done;
 export const starsTotal = (list?: Event[]) => (list ? list.reduce((s, e) => s + starsOf(e.id), 0) : Object.values(mine.done).reduce((s, d) => s + (d.stars || 0), 0));
 export const cupOpen = (i: number) => starsTotal() >= CUPS[i].need;
 
-export interface Won extends Outcome { /** Stars you had before. */ had: Stars; best: number | null; isBest: boolean; xp: number; /** The flight itself, after a race. */ run?: Flown }
+export interface Won extends Outcome { /** Stars you had before. */ had: Stars; best: number | null; isBest: boolean; xp: number; /** Days in a row, when this was the first finish of today. */ days?: number; /** The flight itself, after a race. */ run?: Flown }
 /** Writes down how an event went. */
 export function settle(e: Event, o: Outcome): Won {
   if (e.kind === 'trial' && e.party) return { ...o, had: 0, best: null, isBest: false, xp: 5 };
+  if (e.kind === 'race' && e.day) {
+    const place = (o.table?.findIndex((q) => q.you) ?? 0) + 1, { first, before } = keepDay(e.day, place, o.value), days = first && e.day === today() ? streak() : 0;
+    return { ...o, had: before ? (Math.max(0, 4 - before.place) as Stars) : 0, best: before?.time ?? null, isBest: !before || o.value < before.time, xp: [10, 40, 70, 120][o.stars] + (days ? dayXp(days) : 0), days };
+  }
   if (e.kind !== 'race') { const run = o.value > 0 ? runOf(e.id, e.craft) : null; return { ...o, had: 0, best: run?.time ?? null, isBest: o.value > 0 && (!run || o.value < run.time), xp: 15 }; }
   const old = mine.done[e.id], had = old?.stars ?? 0, fair = o.stars > 0 || o.value > 0, isBest = fair && (!old || (o.better === 'low' ? o.value < old.best : o.value > old.best)); if (fair) { mine.done[e.id] = { stars: Math.max(had, o.stars) as Stars, best: isBest ? o.value : old!.best }; keep(); }
   return { ...o, had, best: old?.best ?? null, isBest, xp: [10, 40, 70, 120][o.stars] + Math.max(0, o.stars - had) * 40 + (isBest && old ? 15 : 0) };

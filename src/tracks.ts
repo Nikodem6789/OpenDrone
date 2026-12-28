@@ -17,8 +17,8 @@ export function dropTrack(id: string) { delete own[id]; save('opendrone.tracks',
 export function dropRuns(id: string) { for (const k of Object.keys(runs)) if (k.startsWith(`${id}/`)) delete runs[k]; save('opendrone.runs', runs); }
 
 export const runOf = (id: string, craft: CraftId): Flown | null => { const c = runs[`${id}/${craft}`]; return c ? unpack(c)?.run ?? null : null; };
-/** Keeps a flight if it is the fastest so far. */
-export function keepRun(id: string, craft: CraftId, run: Flown): boolean { const old = runOf(id, craft); if (old && old.time <= run.time) return false; runs[`${id}/${craft}`] = pack({ craft, id, track: null, run }); save('opendrone.runs', runs); return true; }
+/** Keeps a flight if it is the fastest so far. Of the tracks of the day only the last ten stay. */
+export function keepRun(id: string, craft: CraftId, run: Flown): boolean { const old = runOf(id, craft); if (old && old.time <= run.time) return false; runs[`${id}/${craft}`] = pack({ craft, id, track: null, run }); const days = Object.keys(runs).filter((k) => k.startsWith('day.')); for (const k of days.slice(0, -10)) delete runs[k]; save('opendrone.runs', runs); return true; }
 /** A finished race as something to send or to fly against. */
 export function flownOf(time: number, splits: number[], trace: number[]): Flown {
   const every = paceOf(time), n = Math.floor(time / every) + 1, last = trace.length / 3 - 1, path: number[] = []; for (let i = 0; i < n; i++) { const u = Math.min(last, (i * every) / TRACE), a = Math.floor(u), b = Math.min(last, a + 1); for (let k = 0; k < 3; k++) path.push(trace[a * 3 + k] + (trace[b * 3 + k] - trace[a * 3 + k]) * (u - a)); } return { name: settings.name || 'You', time, splits: [...splits], every, path };

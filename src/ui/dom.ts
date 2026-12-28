@@ -51,6 +51,7 @@ export const icons = {
   close: I('<path d="M5 5l14 14M19 5L5 19"/>'),
   chevron: I('<path d="M9 5l7 7-7 7"/>'),
   map: I('<path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2zM9 4v14M15 6v14"/>'),
+  fire: I('<path d="M12.400 2.500c.8 4 5.600 5.700 5.600 11a6 6 0 01-12 0c0-2.200 1.100-3.800 2.300-4.900.2 1.700.9 2.600 2 2.900-.7-3 .3-6.300 2.100-9z" fill="currentColor"/>'),
   check: I('<path d="M4 12.5l5 5L20 6.5"/>'),
   plus: I('<path d="M12 4v16M4 12h16"/>'),
   shrink: I('<path d="M6 12h12" stroke-width="2.600"/>'),

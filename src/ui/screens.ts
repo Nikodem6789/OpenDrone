@@ -18,12 +18,14 @@ import type { End, Game } from '../game';
 import type { PowerReport } from '../sim/power';
 import { dist, distUnit, speed, speedUnit, saveSettings, settings, stats, touch, type Theme } from '../store';
 import type { Input } from '../input';
+import { howTo } from '../install';
 import { plan } from '../plan';
+import type { Event } from '../sim/events';
 import { wonPanel } from './career';
 import { controls, keyList, padPage, tiltRow, touchList } from './controls';
 import { h, icon, row, segmented, slider, toggle } from './dom';
 
-export interface Nav { readonly input: Input; fly(): void; home(): void; restart(): void; changed(): void; /** The workbench, for the drone you just crashed. */ repair(): void; workshop(): void; career(): void; /** A panel was closed that may have covered the crash panel. */ closed(): void }
+export interface Nav { readonly input: Input; fly(): void; home(): void; restart(): void; changed(): void; /** The workbench, for the drone you just crashed. */ repair(): void; workshop(): void; /** e: the event that was just left. */ career(e?: Event | null): void; /** A panel was closed that may have covered the crash panel. */ closed(): void }
 let host: HTMLElement; let onClose: () => void = () => {};
 let lastFocus: Element | null = null;
 export const setHost = (e: HTMLElement) => (host = e);
@@ -104,6 +106,8 @@ function graphicsPage(save: (f: () => void) => void): (Node | false)[] {
   }; say();
   return [h('h4', null, 'Your device'), now, row('Quality', segmented([['auto', 'Auto'], ...LEVELS.map((l) => [l, DETAIL[l].name])] as ['auto' | Level, string][], () => settings.graphics, (v) => { if (v === 'auto') forgetLimit(); save(() => (settings.graphics = v)); say(); })), note, row('Frames per second', toggle('Frames per second', () => settings.fps, (v) => save(() => (settings.fps = v))), 'Shows the speed of the picture while you fly')];
 }
+/** Installing the website, where that is possible. */
+function installRow(): Node[] { const q = howTo(); return q ? [h('h4', null, 'As an app'), row('Install OpenDrone', q.ask ? h('button.wide', { onclick: q.ask }, 'Install') : h('span'), q.text)] : []; }
 export function settingsPanel(nav: Nav, inFlight: boolean, close: () => void, tab = 'Safety') {
   const save = (f: () => void) => { f(); saveSettings(); nav.changed(); }, u = () => distUnit(), m = (v: number) => `${dist(v)} ${u()}`, s = settings;
   const sw = (label: string, k: 'beginner' | 'training' | 'unbreakable' | 'imperial' | 'tips' | 'sideways' | 'grid' | 'sound' | 'voice' | 'real' | 'sticks' | 'fps' | 'turtle' | 'osd', note?: string) => row(label, toggle(label, () => s[k], (v) => save(() => (s[k] = v))), note);
@@ -115,7 +119,7 @@ export function settingsPanel(nav: Nav, inFlight: boolean, close: () => void, ta
     Simulator: () => [!inFlight && sw('Training', 'training', 'Tasks to complete, and tips about obstacles'), sw('Unbreakable', 'unbreakable', 'Bounce off things instead of crashing. No medals while this is on'), sw('Turtle mode', 'turtle', 'After a light crash, flip an FPV drone back over and fly on'), sw('Real sensors', 'real', 'In free flight, walls block satellites and the radio, metal disturbs the compass and cold weakens the battery'), windRow(), batteryRow()],
     Sound: () => [sw('Sound', 'sound'), row('Volume', slider('Volume', 0, 100, 5, () => s.volume, (v) => save(() => (s.volume = v)), (v) => `${v}%`)), row('Test', h('button.wide', { onclick: () => { startAudio(); sfx('care'); } }, 'Play a warning')), canSpeak() && sw('Spoken warnings', 'voice', 'Reads warnings aloud, like a real drone app')],
     Graphics: () => graphicsPage(save),
-    Display: () => [row('Theme', segmented([['auto', 'Auto'], ['light', 'Light'], ['dark', 'Dark']] as [Theme, string][], () => s.theme, (v) => save(() => (s.theme = v))), 'Auto follows your device'), sw('Turn sideways', 'sideways', 'On an upright phone, turn the screen on its side for a wider view'), sw('Grid lines', 'grid', 'Thirds, for better pictures'), h('h4', null, 'FPV'), sw('Goggles display', 'osd', 'Flight data in the picture, as real FPV pilots see it'), row('View width', slider('View width', 80, 140, 2, () => s.fov, (v) => save(() => (s.fov = v)), (v) => `${v}°`), 'Wider feels faster')],
+    Display: () => [row('Theme', segmented([['auto', 'Auto'], ['light', 'Light'], ['dark', 'Dark']] as [Theme, string][], () => s.theme, (v) => save(() => (s.theme = v))), 'Auto follows your device'), sw('Turn sideways', 'sideways', 'On an upright phone, turn the screen on its side for a wider view'), sw('Grid lines', 'grid', 'Thirds, for better pictures'), h('h4', null, 'FPV'), sw('Goggles display', 'osd', 'Flight data in the picture, as real FPV pilots see it'), row('View width', slider('View width', 80, 140, 2, () => s.fov, (v) => save(() => (s.fov = v)), (v) => `${v}°`), 'Wider feels faster'), ...installRow()],
     About: () => [h('p', null, 'OpenDrone is an unofficial simulator with its own design. It is not made or approved by Potensic or DJI, and their names belong to them.'), h('p', null, 'Weights, flight times and top speeds of the Potensic and DJI drones come from the makers. Speeds in the slower modes are partly estimates, and so is all handling. The Freestyle, Racer and Tiny Whoop are generic drones.')],
   };
   panel('drawer', 'Settings', [h('div.tabs', null, h('nav', null, Object.keys(pages).map((t) => h('button', { 'aria-pressed': String(t === tab), onclick: () => settingsPanel(nav, inFlight, close, t) }, t))), h('div.page', null, pages[tab](), inFlight && h('div.ends', null, h('button.wide', { onclick: () => { closePanel(true); nav.restart(); } }, 'Restart flight'))))], close);
@@ -178,5 +182,5 @@ export function endPanel(nav: Nav, end: End, g: Game, replay: () => void) {
     end.strikes.length > 0 && h('div', null, h('h4', null, 'Your strikes'), h('ol.plain', null, end.strikes.map((s) => h('li', null, `${s.violation.title} (${s.reason})`)))), facts, bar], null);
 }
 export function pausePanel(nav: Nav, close: () => void, replay: () => void, why = '') {
-  panel('mid', 'Paused', [!!why && h('p', null, why), h('div.bar', null, h('button.primary', { onclick: () => closePanel() }, 'Keep flying'), h('button.wide', { onclick: () => { closePanel(true); replay(); } }, icon('replay'), 'Instant replay'), h('button.wide', { onclick: () => { closePanel(true); nav.restart(); } }, 'Restart'), h('button.wide', { onclick: () => { const e = plan.event; closePanel(true); nav.home(); if (e) nav.career(); } }, plan.event ? 'Leave' : 'Home screen')), h('h3', null, 'Controls'), controls(nav.input, craftOf(plan.craft).kind === 'fpv')], close);
+  panel('mid', 'Paused', [!!why && h('p', null, why), h('div.bar', null, h('button.primary', { onclick: () => closePanel() }, 'Keep flying'), h('button.wide', { onclick: () => { closePanel(true); replay(); } }, icon('replay'), 'Instant replay'), h('button.wide', { onclick: () => { closePanel(true); nav.restart(); } }, 'Restart'), h('button.wide', { onclick: () => { const e = plan.event; closePanel(true); nav.home(); if (e) nav.career(e); } }, plan.event ? 'Leave' : 'Home screen')), h('h3', null, 'Controls'), controls(nav.input, craftOf(plan.craft).kind === 'fpv')], close);
 }

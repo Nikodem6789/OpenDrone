@@ -26,7 +26,10 @@ import { Builder } from './sim/build';
 import { unpack } from './share';
 import { LESSONS, eventOf } from './sim/events';
 import { lessonPage } from './ui/school';
+import { installed, keepCopy } from './install';
 import { gapPanel } from './ui/gaps';
+import { dayPage, inRow, sketch } from './ui/today';
+import { dayEvent, flewOn, streak, today } from './today';
 import { foundOn, openings } from './gaps';
 import { starsTotal } from './career';
 
@@ -92,7 +95,7 @@ function start() {
     repair() { openBench(false); },
     workshop() { if (flying) nav.home(); workshop(nav); },
     closed() { if (flying && game.over && closeEnd) S.endPanel(nav, game.over, game, replay); },
-    career() { careerPanel(nav); },
+    career(e) { if (e?.kind === 'race' && e.day) dayPage(nav, e.day); else careerPanel(nav); },
     home() { plan.event = null; flying = false; stale = true; game.running = false; input.enabled = false; hud.leave(); quiet(); app.dataset.screen = 'home'; label(); },
     changed() { stale = true; theme(); arrange(); rotation(); label(); hud.sync(); },
   };
@@ -143,12 +146,15 @@ function start() {
     count.textContent = c.maker === 'FPV' ? 'FPV drone' : c.maker; name.textContent = c.name; facts.replaceChildren(fact(speed(topSpeed(c)).replace('.0', ''), speedUnit()), fact(String(c.minutes), 'min'), fact(c.grams.toLocaleString(), 'g'));
     modes.replaceChildren(...(Object.keys(MODE_INFO) as Mode[]).map((m) => h('button', { 'aria-pressed': String(settings.mode === m), title: MODE_INFO[m].text, onclick: () => pick(() => { settings.mode = m; if (m === 'tricks' && craftOf(settings.craft).kind !== 'fpv') settings.craft = 'fpv'; }) }, MODE_INFO[m].name)));
     worldL.replaceChildren(mapDef(settings.map).name, h('button.gapb', { title: 'Gap hunt', onclick: () => { startAudio(); gapPanel(nav); } }, icon('view'), `${foundOn(settings.map)}/${openings(settings.map).length}`, h('span', null, 'gaps'))); worlds.replaceChildren(...MAPS.map((m) => h('button', { 'aria-pressed': String(settings.map === m.id), 'aria-label': m.name, title: m.name, onclick: () => pick(() => (settings.map = m.id)) }, h('img', { src: pictures[m.id], alt: '' }))));
-    const d = daily(), fresh1 = !stats.flights && !starsTotal(); challenge.classList.toggle('done', d.done); challenge.dataset.first = fresh1 ? '1' : ''; if (fresh1) { challenge.replaceChildren(icon('cap'), h('span', null, h('small', null, 'New here?'), h('b', null, 'Learn to fly in two minutes'), h('small', null, 'Your first lesson, one stick at a time'))); return; } challenge.replaceChildren(icon(d.done ? 'check' : d.mode === 'stars' ? 'star' : 'flag'), h('span', null, h('small', null, d.done ? 'Today\'s challenge done' : `Today's challenge, +${DAILY_XP} XP`), h('b', null, `${MODE_INFO[d.mode].name} in ${mapDef(d.map).name}`), h('small', null, `Win silver with the ${craftOf(d.craft).name}`)));
+    const d = daily(), fresh1 = !stats.flights && !starsTotal(); challenge.classList.toggle('done', d.done); challenge.dataset.first = fresh1 ? '1' : ''; if (fresh1) { challenge.replaceChildren(icon('cap'), h('span', null, h('small', null, 'New here?'), h('b', null, 'Learn to fly in two minutes'), h('small', null, 'Your first lesson, one stick at a time'))); return; }
+    // The track of the day comes first, then the smaller challenge, and in the end what you have done.
+    const e = dayEvent(today()), flew = !!flewOn(today())?.fresh, n = streak(); challenge.dataset.day = !flew || d.done ? '1' : ''; if (challenge.dataset.day) { challenge.classList.toggle('done', flew); challenge.replaceChildren(h('span.shape', { html: sketch(e.track) }), h('span', null, h('small', null, flew ? 'All done for today' : 'Track of the day'), h('b', null, flew ? inRow(n) : mapDef(e.map).name), h('small', null, flew ? 'There is a new track tomorrow' : n ? `Fly it for ${n + 1} days in a row` : `With the ${craftOf(e.craft).name}`))); return; }
+    challenge.replaceChildren(icon(d.done ? 'check' : d.mode === 'stars' ? 'star' : 'flag'), h('span', null, h('small', null, d.done ? 'Today\'s challenge done' : `Today's challenge, +${DAILY_XP} XP`), h('b', null, `${MODE_INFO[d.mode].name} in ${mapDef(d.map).name}`), h('small', null, `Win silver with the ${craftOf(d.craft).name}`)));
   };
   /** A choice made on the home screen. Focus stays on the same button after the redraw. */
   const pick = (f: () => void) => { const e = document.activeElement, box = e?.parentElement, i = box ? [...box.children].indexOf(e!) : -1; f(); saveSettings(); nav.changed(); if (box?.isConnected) (box.children[i] as HTMLElement | undefined)?.focus({ preventScroll: true }); };
   const turn = (n: number) => pick(() => { const i = CRAFTS.findIndex((c) => c.id === settings.craft); settings.craft = CRAFTS[(i + n + CRAFTS.length) % CRAFTS.length].id; if (settings.mode === 'tricks' && craftOf(settings.craft).kind !== 'fpv') settings.mode = 'free'; });
-  challenge.onclick = () => { if (challenge.dataset.first) { startAudio(); lessonPage(nav, LESSONS[0]); return; } const d = daily(); Object.assign(settings, { mode: d.mode, map: d.map, craft: d.craft, unbreakable: false, factory: true }); saveSettings(); label(); startAudio(); nav.fly(); };
+  challenge.onclick = () => { if (challenge.dataset.first) { startAudio(); lessonPage(nav, LESSONS[0]); return; } if (challenge.dataset.day) { dayPage(nav); return; } const d = daily(); Object.assign(settings, { mode: d.mode, map: d.map, craft: d.craft, unbreakable: false, factory: true }); saveSettings(); label(); startAudio(); nav.fly(); };
   const careerL = h('span');
   const fly = () => { startAudio(); if (settings.rules && !settings.region && settings.mode === 'free') S.regionPicker(nav, () => nav.fly()); else nav.fly(); };
   const themeB = h('button.theme', { onclick: () => { settings.theme = isDark() ? 'light' : 'dark'; saveSettings(); theme(); } });
@@ -159,7 +165,8 @@ function start() {
   // In full screen, Escape should pause the game. Without the lock it would close full screen instead; holding it still does.
   document.addEventListener('fullscreenchange', () => { leftFull = !document.fullscreenElement; fullLabel(); if (!leftFull) void (navigator as unknown as { keyboard?: { lock?(k: string[]): Promise<void> } }).keyboard?.lock?.(['Escape']).catch(() => {}); }); fullLabel();
   // Already opened from the Home Screen or in the Android app: there is nothing left to hide.
-  if (matchMedia('(display-mode: standalone)').matches || (navigator as { standalone?: boolean }).standalone || navigator.userAgent.includes('OpenDroneApp')) app.classList.add('installed');
+  if (installed()) app.classList.add('installed');
+  keepCopy();
   const home = h('main.home', null,
     h('div.htop', null, h('div.brand', null, icon('logo'), h('h1', null, 'OpenDrone')), h('button', { onclick: () => S.regionPicker(nav) }, icon('globe'), regionL), themeB, fullB),
     challenge,
@@ -210,7 +217,7 @@ function start() {
     requestAnimationFrame(loop);
   };
   requestAnimationFrame(loop);
-  if (location.hash === '#debug') Object.defineProperty(Object.assign(window, { game, hud, settings, input, plan, eventOf }), 'bench', { get: () => bench });
+  if (location.hash === '#debug') Object.defineProperty(Object.assign(window, { game, hud, settings, input, plan, eventOf, dayEvent }), 'bench', { get: () => bench });
 }
 // Let the loading message appear before the heavy setup starts.
 requestAnimationFrame(() => setTimeout(start, 30));

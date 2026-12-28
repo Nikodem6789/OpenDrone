@@ -1,4 +1,5 @@
 // The race tracks. x east, z south, heights above the ground, all in metres.
+import { dayOf } from './days';
 import { canyonX } from './maps';
 import { track, type Mark, type Track } from './track';
 
@@ -40,4 +41,5 @@ export const TRACKS: Track[] = [
   track('gauntlet', 'The Whole Works', 'works', 1, [0, -8, W], [[-22, -13, 5, { a: -1.9 }], [-33, 4, 7.4, { a: W, r: 2 }], [-60, 2, 7.6, { a: -1.2 }], [-78, -44, 10, { a: N }], [-70.5, -98.5, 11.5, { a: 0.449, r: 2.3, bare: true }], [-57.5, -125.5, 11.5, { a: 0.6, r: 2.3, bare: true }], [-44, -112, 17, { a: S * 0.95, r: 3 }], [-46, -80, 20.9, { a: S, r: 1.9, bare: true }], [-46, -53, 20.9, { ...by }], [-46, -26, 20.9, { a: S, r: 1.9, bare: true }], [-30, -8, 10, { a: E * 1.1 }], [-10, -28, 3.1, { a: N, r: 2.5 }], [-10.6, -58, 4.2, { a: N, r: 2.5 }], [-10, -88, 3.1, { a: N, r: 2.5 }], [10, -101, 5, { a: E }], [46, -83.8, 2.6, { a: E, r: 2.2 }], [52.3, -82.8, 2.1, { ...by }], [59, -81.9, 2.4, { ...by }], [68.4, -70, 2.4, { ...by }], [67.2, -62.1, 2, { ...by }], [66.2, -54, 2.8, { a: S * 1.02, r: 2.2 }], [46, -30, 3.4, { a: -2.2, r: 2.5 }], [32, -21.4, 2, { ...by }], [23.6, -13, 2.1, { a: W, r: 1.7 }], [5.6, -13, 2.1, { a: W, r: 1.7 }], [-8, -10, 4, { a: W, r: 3 }]], false),
   track('icefall', 'Icefall', 'peak', 2, [-14, -40, N], [[-26, -76, 5], [-54, -108, 5], [-74, -150, 6, { a: N }], [-60, -184, 6, { a: 0.7 }], [-30, -205, 7, { a: E }], [10, -196, 6], [42, -168, 6], [66, -132, 7, { a: S * 0.95 }], [52, -92, 8, { a: -2.2 }], [22, -72, 8, { a: -1.5 }], [-6, -62, 7.5, { ...dive, a: -1 }]]),
 ];
-export const trackOf = (id: string) => TRACKS.find((t) => t.id === id);
+/** One of the game's own tracks, also those of the days. */
+export const trackOf = (id: string) => TRACKS.find((t) => t.id === id) ?? dayOf(id);

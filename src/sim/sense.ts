@@ -63,7 +63,7 @@ export class Senses {
 
   private warn(s: State): Alert[] {
     const out: Alert[] = [], gps = this.craft.kind === 'gps', say = (id: string, level: 1 | 2 | 3, text: string, tip: string) => out.push({ id, level, text, tip }), M = L.MAP;
-    if (this.aircraft < 420) say('aircraft', this.aircraft < 230 ? 3 : 2, `Aircraft nearby: ${this.aircraft < 230 ? 'descend and give way' : 'stay low and keep clear'}`, 'Crewed aircraft always have priority. Go down, move away from their path and wait until they have gone.');
+    if (gps && this.aircraft < 420) say('aircraft', this.aircraft < 230 ? 3 : 2, `Aircraft nearby: ${this.aircraft < 230 ? 'descend and give way' : 'stay low and keep clear'}`, 'Crewed aircraft always have priority. Go down, move away from their path and wait until they have gone.');
     if (this.real) {
       if (this.lost) say('lost', 3, gps ? (this.gnss === 'none' ? 'Signal lost: landing' : 'Signal lost: returning home') : 'Video signal lost', 'Something blocks the radio link, or you are too far away. A camera drone flies home by itself until the signal is back.');
       else if (this.signal < 0.26) say('signal', 2, 'Weak signal: fly with caution', 'Climb, or come back to where you can see the drone. Hills and buildings block the radio link.');

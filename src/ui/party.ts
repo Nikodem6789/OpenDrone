@@ -8,13 +8,14 @@ import { clock } from '../sim/mission';
 import type { Track } from '../sim/track';
 import { myTracks } from '../tracks';
 import type { End } from '../game';
+import { dayEvent, today } from '../today';
 import { careerPanel, outline } from './career';
 import { h, icon, icons, row, segmented } from './dom';
 import { closePanel, panel, type Nav } from './screens';
 
 const css = (c: number) => `#${c.toString(16).padStart(6, '0')}`, dot = (c: number) => h('i.dot2', { style: `background:${css(c)}` });
 /** Every track there is, with the drone it was made for. */
-const all = (): { track: Track; craft: CraftId; group: string }[] => [...myTracks().map((m) => ({ ...m, group: 'My tracks' })), ...CUPS.flatMap((c) => c.events.map((e) => ({ track: e.track, craft: e.craft, group: c.name })))];
+const all = (): { track: Track; craft: CraftId; group: string }[] => [{ ...dayEvent(today()), group: 'Today' }, ...myTracks().map((m) => ({ ...m, group: 'My tracks' })), ...CUPS.flatMap((c) => c.events.map((e) => ({ track: e.track, craft: e.craft, group: c.name })))];
 let pick = 'oval', craft: CraftId | null = null;
 
 /** The lane in the career: names, a track, and off you go. */
