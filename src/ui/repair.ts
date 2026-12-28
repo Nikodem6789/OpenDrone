@@ -30,7 +30,7 @@ export class Repair {
     const d = g.damage; this.d = { props: [...d.props], motors: [...d.motors], arms: [...d.arms], guards: [...d.guards], camera: d.camera, battery: d.battery, wet: d.wet }; this.todo = jobs(this.d, g.craft.guards);
     this.bench = new Bench(g.renderer, g.craft, PAINTS[PAINTS[settings.paint]?.level <= level() ? settings.paint : 0].color, g.setup.guards && !g.craft.ducts, g.detail.shadow ? Math.min(2048, g.detail.shadow) : 0); this.bench.show(this.d);
     this.el = h('div.bench', { 'data-screen-label': 'Workbench' }, h('div.btop', null, h('button.back', { 'aria-label': 'Leave the workbench', title: 'Leave the workbench', onclick: () => this.out.leave() }, icon('back')), h('b', null, landed ? 'Quick repair' : 'Workbench')), this.card);
-    for (const k of SPOTS) { const b = h('button.hot', { 'aria-label': `Check the ${typeof k === 'number' ? `${CORNER_NAMES[k]} corner` : k}`, onclick: () => this.check(k) }, h('i'), h('span')); this.pads.set(k, b); this.el.append(b); }
+    for (const k of SPOTS) { const b = h('button.hot', { 'data-main': k === 0, 'aria-label': `Check the ${typeof k === 'number' ? `${CORNER_NAMES[k]} corner` : k}`, onclick: () => this.check(k) }, h('i'), h('span')); this.pads.set(k, b); this.el.append(b); }
     let id = -1, at = { x: 0, y: 0 }; const e = this.el, o = { signal: this.off.signal };
     e.addEventListener('pointerdown', (v) => { if (v.target !== e || id >= 0) return; id = v.pointerId; at = local(v, e); e.setPointerCapture(id); }, o);
     e.addEventListener('pointermove', (v) => { if (v.pointerId !== id) return; const p = local(v, e); this.drag((p.x - at.x) * 0.008, (p.y - at.y) * 0.006); at = p; }, o);

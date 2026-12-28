@@ -2,7 +2,7 @@ import './style.css';
 import { Game } from './game';
 import { Input } from './input';
 import { album } from './album';
-import { quiet, sfx, startAudio } from './audio';
+import { onSfx, quiet, sfx, startAudio } from './audio';
 import { saveSettings, settings, speed, speedUnit } from './store';
 import { region } from './sim/rules';
 import { CRAFTS, craftOf, topSpeed } from './sim/craft';
@@ -12,6 +12,7 @@ import { applyTheme, isDark, onDeviceTheme } from './ui/theme';
 import { MODE_INFO, type Mode } from './sim/run';
 import { DAILY_XP, daily, level } from './progress';
 import { h, icon, view } from './ui/dom';
+import { Focus } from './ui/focus';
 import { Hud } from './ui/hud';
 import { MiniMap } from './ui/minimap';
 import * as S from './ui/screens';
@@ -49,7 +50,7 @@ function start() {
     if (!document.fullscreenEnabled) { refused(); return; }
     document.documentElement.requestFullscreen({ navigationUI: 'hide' }).then(rotation, refused);
   };
-  const resume = () => { game.paused = false; input.release(); input.enabled = flying && !game.over; };
+  const resume = () => { game.paused = false; input.tilt.center(); input.release(); input.enabled = flying && !game.over; };
   const pause = () => { game.paused = true; input.enabled = false; input.release(); hud.close(); };
   let closeEnd = false;
   /** Building another map takes a moment, so say so first. */
@@ -67,8 +68,9 @@ function start() {
     }); app.append(bench.el); resize();
   };
   const nav: S.Nav = {
+    input,
     fly() {
-      flying = true; fullscreen(true); startAudio(); closeEnd = false;
+      if (settings.tilt) void input.tilt.start(); flying = true; fullscreen(true); startAudio(); closeEnd = false;
       if (!game.needsLoad()) { begin(); return; }
       game.running = false; load(begin);
     },
@@ -93,6 +95,19 @@ function start() {
     if (a !== 'pause') { hud.action(a); return; }
     if (S.isOpen()) { if (!flying || !game.over) S.closePanel(); } else if (flying && !game.over) { pause(); S.pausePanel(nav, resume, replay); }
   };
+  // Menus with a controller or the arrow keys: the focus moves over whatever is on top.
+  const focus = new Focus(() => bench?.el ?? panels.querySelector<HTMLElement>('.panel') ?? (game.replay ? hud.el.querySelector<HTMLElement>('.rbar') : flying ? null : home)), open = () => panels.querySelector<HTMLElement>('.panel');
+  input.onMenu = (m, keys) => {
+    if (m === 'press' || m === 'release') { if (m === 'press') startAudio(); focus.press(m === 'press'); }
+    else if (m === 'back') { if (bench) bench.el.querySelector<HTMLElement>('.back')?.click(); else if (open()) open()!.querySelector<HTMLElement>('header .x')?.click(); else if (game.replay) hud.closeReplay(); }
+    else if (m === 'start') { if (open() && game.paused && !bench) open()!.querySelector<HTMLElement>('header .x')?.click(); }
+    else { focus.move(m); if (!keys) sfx('tick'); }
+  };
+  input.onSticks = (l, r, dt) => {
+    const rub = !!focus.now?.matches('[data-stick]'), v = rub ? l : r; if (bench) bench.el.dispatchEvent(new CustomEvent('stick', { detail: v })); else { const b = open()?.querySelector('.body'); if (b && Math.abs(r.y) > 0.1) b.scrollTop -= r.y * 1100 * dt; } return rub;
+  };
+  input.onSource = () => { app.classList.toggle('pad', input.source === 'pad'); hud.sync(); };
+  onSfx((n, k) => input.feel(n, k));
   document.addEventListener('visibilitychange', () => { if (document.hidden && flying && !bench && !game.over && !game.replay && !S.isOpen()) { pause(); quiet(); S.pausePanel(nav, resume, replay); } });
 
   const regionL = h('span'), challenge = h('button.daily'), meL = h('span'), count = h('span'), name = h('h2.name'), facts = h('div.facts'), modes = h('div.modes', { role: 'group', 'aria-label': 'Game' }), worldL = h('p'), worlds = h('div', { role: 'group', 'aria-label': 'Map' });
@@ -148,7 +163,7 @@ function start() {
   const shop = () => !!panels.querySelector('.shop');
   const showHome = () => { stale = false; game.showHome(); resize(); };
   const loop = (t: number) => {
-    const dt = Math.max(0, (t - last) / 1000); last = t;
+    const dt = Math.max(0, (t - last) / 1000); last = t; input.poll(Math.min(dt, 0.1));
     if (bench) bench.frame(Math.min(dt, 0.05));
     else if (flying) { game.frame(dt); hud.update(Math.min(dt, 0.1)); }
     // The home screen draws at half speed to save battery, and waits while a panel covers it.
@@ -157,7 +172,7 @@ function start() {
     requestAnimationFrame(loop);
   };
   requestAnimationFrame(loop);
-  if (location.hash === '#debug') Object.defineProperty(Object.assign(window, { game, hud, settings }), 'bench', { get: () => bench });
+  if (location.hash === '#debug') Object.defineProperty(Object.assign(window, { game, hud, settings, input }), 'bench', { get: () => bench });
 }
 // Let the loading message appear before the heavy setup starts.
 requestAnimationFrame(() => setTimeout(start, 30));

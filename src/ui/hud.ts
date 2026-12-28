@@ -7,6 +7,7 @@ import type { Seat } from '../game';
 import { REPLAY_MAX, type ReplayCam } from '../replay';
 import { MAX_STRIKES } from '../sim/referee';
 import { needsRepair } from '../sim/damage';
+import { buttonName } from '../pads';
 import { CRACKS } from './cracks';
 import { album } from '../album';
 import { sfx, startAudio } from '../audio';
@@ -32,7 +33,7 @@ export class Hud {
   private showAtt = false; private mapState: 'small' | 'big' | 'min' = 'small';
   private toastT = 0; private lessonT = 0; private trickT = 0; private slow = 0; private coolT = 0; private camera3: ReplayCam = 'chase'; private replaySpeed = 0.5; private saving = false; private making: VideoExport | null = null; private asked = 0;
 
-  constructor(private game: Game, input: Input, private map: MiniMap, private go: { back(): void; settings(): void; album(): void; full(): void; replay(): void; replayed(): void; repair(): void }) {
+  constructor(private game: Game, private input: Input, private map: MiniMap, private go: { back(): void; settings(): void; album(): void; full(): void; replay(): void; replayed(): void; repair(): void }) {
     const r = (k: string, e: HTMLElement) => (this.$[k] = e);
     const btn = (k: string, label: string, on: (e: Event) => void, ...kids: (Node | string)[]) => r(k, h('button.' + k, { 'aria-label': label, title: label, onclick: (e: Event) => { e.stopPropagation(); on(e); } }, ...kids));
     const mapC = h<'canvas'>('canvas.mapc'), attC = h<'canvas'>('canvas.attc'); this.$.mapC = mapC; this.$.attC = attC;
@@ -233,6 +234,8 @@ export class Hud {
     if (a === 'view') { const next: Record<Seat, [Seat, string]> = { first: ['second', 'Second person: what the pilot sees. Drag to look around'], second: ['third', 'Third person'], third: ['first', 'First person'] }; const [seat, say] = next[g.seat]; g.seat = seat; g.setLook(false); this.toast(say); }
     if (a === 'look') { if (g.seat !== 'second') { g.seat = 'second'; g.setLook(true); } else g.setLook(!g.lookDown); }
     if (a === 'V' || a === 'N' || a === 'S') g.setMode(a);
+    if ((a === 'slower' || a === 'faster') && !g.isFpv) { const l = ['V', 'N', 'S'] as const, m = l[l.indexOf(g.atom.mode) + (a === 'faster' ? 1 : -1)]; if (m) g.setMode(m); }
+    if (a === 'arm') g.arm(); if (a === 'disarm') g.disarm(); if ((a === 'zoomin' || a === 'zoomout') && !g.isFpv) this.setZoom(g.zoom * (a === 'zoomin' ? 1.25 : 0.8));
     if (a === 'acro' && g.isFpv) { g.setAcro(!settings.acro); saveSettings(); this.toast(settings.acro ? 'Acro: the drone will not level itself' : 'Assisted: the drone levels itself'); }
     if (a === 'gimbal' && !g.isFpv) g.atom.gimbal = g.atom.gimbal < -45 ? 0 : -90;
     if (a === 'mapsize') { this.mapState = this.mapState === 'big' ? 'small' : 'big'; this.sync(); }
@@ -262,7 +265,7 @@ export class Hud {
   /** Things that change on a tap, not on every frame. */
   sync() {
     const s = settings;
-    this.feed.classList.toggle('sticks', s.sticks); this.slow = 1; this.feed.classList.toggle('fpv', this.game.isFpv); this.feed.classList.toggle('norules', !this.game.rulesOn); this.feed.classList.toggle('notrain', !this.game.training); this.$.grid.classList.toggle('on', s.grid);
+    this.feed.classList.toggle('sticks', s.sticks && this.input.source !== 'pad'); this.feed.style.setProperty('--ss', String(s.stickSize / 100)); this.slow = 1; this.feed.classList.toggle('fpv', this.game.isFpv); this.feed.classList.toggle('norules', !this.game.rulesOn); this.feed.classList.toggle('notrain', !this.game.training); this.$.grid.classList.toggle('on', s.grid);
     this.$.mapbox.dataset.state = this.mapState; this.$.mapmin.classList.toggle('on', this.mapState === 'min');
     this.$.mapbox.classList.toggle('att', this.showAtt); this.slow = 1;
   }
@@ -327,9 +330,9 @@ export class Hud {
     set('score', `${g.tricks.score.toLocaleString()} pts${g.tricks.combo > 1 ? ` x${g.tricks.combo}` : ''}`); set('acroL', settings.acro ? 'Acro' : 'Assist');
     const run = g.run; $.run.hidden = !run; if (run) set('run', run.mode === 'race' ? `Ring ${Math.min(run.next + 1, run.course.length)}/${run.course.length}   ${run.time.toFixed(1)} s` : run.mode === 'stars' ? `★ ${run.count}   ${Math.ceil(run.left)} s` : `${Math.ceil(run.left)} s left`); $.run.classList.toggle('hurry', !!run && run.mode !== 'race' && run.started && run.left < 10);
     $.cross.hidden = g.seat !== 'first' || !!g.over;
-    const ready = !g.airborne && !g.over ;  $.launch.classList.toggle('on', ready); $.launch.classList.toggle('locked', !g.armed); this.feed.classList.toggle('locked', ready && !g.armed); $.mend.hidden = !ready || g.armed || settings.unbreakable || !needsRepair(g.damage, g.craft.guards); set('lockh', settings.sticks && navigator.maxTouchPoints > 0 ? 'Hold both sticks down and inwards' : 'Hold S + D and ↓ + ← together');
+    const ready = !g.airborne && !g.over ;  $.launch.classList.toggle('on', ready); $.launch.classList.toggle('locked', !g.armed); this.feed.classList.toggle('locked', ready && !g.armed); $.mend.hidden = !ready || g.armed || settings.unbreakable || !needsRepair(g.damage, g.craft.guards); set('lockh', this.input.source === 'pad' || (settings.sticks && navigator.maxTouchPoints > 0) ? 'Hold both sticks down and inwards' : 'Hold S + D and ↓ + ← together');
     $.lockd.style.setProperty('--u', `${Math.round(g.unlock * 100)}%`); this.point2();
-    if (ready) set('hint', settings.sticks ? 'Left: height and turn. Right: move.' : g.isFpv ? 'W A S D: height and turn. Arrows: move. Shift + arrows: flips.' : 'W A S D: height and turn. Arrows: move. H: return home.');
+    const pad = this.input.source === 'pad' ? this.input.pads.kind : null; if (ready && pad) set('hint', pad === 'radio' ? (g.isFpv ? 'Raise the throttle to take off' : 'Push the throttle up to take off') : `${buttonName(pad, 0)}: take off. ${g.isFpv ? 'D-pad: flips' : `${buttonName(pad, 1)}: return home`}. ${buttonName(pad, 9)}: pause`); else if (ready) set('hint', settings.sticks ? 'Left: height and turn. Right: move.' : g.isFpv ? 'W A S D: height and turn. Arrows: move. Shift + arrows: flips.' : 'W A S D: height and turn. Arrows: move. H: return home.');
     const w = [...g.violations].sort((a, c) => g.referee.remaining(a.id) - g.referee.remaining(c.id))[0];
     let alert = '', left = '', cls = ''; const a = g.over || g.dead ? null : this.pick(g.time), rest = g.over || g.dead ? 0 : S.alerts.length + g.violations.length - (w || a ? 1 : 0);
     if (w && !g.over) { alert = w.title; left = `Strike in ${Math.ceil(g.referee.remaining(w.id))}`; cls = 'red'; if (w.basis === 'advice') alert += ' (safety advice)'; }

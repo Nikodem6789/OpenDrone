@@ -21,6 +21,8 @@ export class Fpv {
   flying = false;
   /** Assisted levels itself and holds height at centre throttle. Acro does neither, like a real FPV drone. */
   acro = false;
+  /** The throttle works like on a real drone: no power at the bottom, and hovering somewhere below the middle. For transmitters whose throttle stays where you leave it. */
+  real = false;
   /** Full-stick turn rate in Acro, in degrees per second. */
   rate = 600;
   private yaw = 0;
@@ -78,7 +80,7 @@ export class Fpv {
       const a = this.want.length() * dt;
       if (a > 1e-7) this.q.multiply(new Quaternion().setFromAxisAngle(this.want.clone().normalize(), a)).normalize();
       // Centre stick is about hover power; the bottom of the stick cuts the motors for drops and flips.
-      thrust = G * (s.throttle > 0 ? 1 + s.throttle * this.craft.power : 1 + s.throttle);
+      thrust = this.real ? G * (1 + this.craft.power) * ((1 + s.throttle) / 2) ** 1.35 : G * (s.throttle > 0 ? 1 + s.throttle * this.craft.power : 1 + s.throttle);
       this.yaw = this.heading;
     } else {
       this.yaw += expo(s.yaw) * 3 * this.craft.turn * dt;

@@ -71,7 +71,7 @@ export class Game {
   /** Workshop setup of this drone. Games use the factory setup unless you choose otherwise. */
   setup: Build = stock();
   /** The motors have stopped in the air and the drone is falling: the battery is empty, or a propeller came off. */
-  dead = false; cause: 'battery' | 'prop' = 'battery'; private deadFrom = 0; private power = new PowerLog();
+  dead = false; cause: 'battery' | 'prop' | 'switch' = 'battery'; private deadFrom = 0; private power = new PowerLog();
   /** Set while recording, because a video cannot change size part way through. */
   keepSize = false; private wreckSpin = new T.Quaternion();
   /** How much is drawn. It is chosen when a map is built, and can drop during a flight. */
@@ -197,6 +197,11 @@ export class Game {
     this.armed = true; this.unlock = 0; this.rest = 0; if (!this.isFpv) { this.atom.home.copy(this.pos); this.atom.phase = 'idle'; }
     sfx('arm'); this.onToast(this.isFpv || this.senses.gnss === 'none' ? 'Motors unlocked' : 'Motors unlocked. Home point updated');
   }
+  /** The arm switch of a transmitter. Turned off in the air, an FPV drone drops, just like a real one. */
+  disarm() {
+    if (!this.armed || this.over || this.dead) return; if (this.airborne) { if (this.isFpv) this.powerOut('switch'); else this.onToast('This drone keeps its motors running until it has landed'); return; }
+    this.armed = false; if (!this.isFpv) this.atom.phase = 'ground'; sfx('disarm'); this.onToast('Motors locked');
+  }
   private locks(dt: number) {
     if (this.airborne) { this.rest = 0; return; }
     if (this.armed) { // on the ground again: an FPV drone gets a moment, so a short touch does not stop it
@@ -264,11 +269,11 @@ export class Game {
     if (this.seat === 'first' && this.airborne && p.z < 1 && Math.abs(p.x) < 0.9 && Math.abs(p.y) < 0.95 && d > 20 && d < 180 && top.clone().sub(this.camera.position).dot(this.camera.getWorldDirection(new T.Vector3())) > 0) this.finish('crane');
   }
 
-  /** The battery is empty, or a propeller came off, in the air. */
-  private powerOut(cause: 'battery' | 'prop' = 'battery') {
+  /** The battery is empty, a propeller came off, or the arm switch was turned off, in the air. */
+  private powerOut(cause: Game['cause'] = 'battery') {
     this.dead = true; this.cause = cause; this.deadFrom = Math.max(0, this.agl); this.sticks = { throttle: 0, yaw: 0, pitch: 0, roll: 0 };
     this.tumble.set((Math.random() < 0.5 ? -1 : 1) * (1.1 + Math.random()), (Math.random() - 0.5) * 2, (Math.random() < 0.5 ? -1 : 1) * (0.8 + Math.random()));
-    this.chase.copy(this.camera.position); sfx(cause === 'prop' ? 'crack' : 'empty');
+    this.chase.copy(this.camera.position); sfx(cause === 'prop' ? 'crack' : cause === 'switch' ? 'disarm' : 'empty');
   }
   /** No power: gravity, air drag and a slow tumble. */
   private drop(dt: number) {
@@ -281,6 +286,7 @@ export class Game {
     if (this.over) return;
     const wet = kind === 'water', speed = this.vel.length(); let power: PowerReport | undefined;
     if (this.dead && this.cause === 'prop') { title = 'A propeller came off'; detail = 'The damaged propeller broke away in the air, and the drone fell.'; lesson = 'A chipped propeller only gets worse. Land as soon as you see the warning, and repair it.'; if (kind !== 'person') kind = 'crash'; }
+    else if (this.dead && this.cause === 'switch') { title = 'Motors switched off'; detail = 'You turned the arm switch off in the air, so the motors stopped.'; lesson = 'Pilots do this only when a crash cannot be avoided, to protect people and the motors. Keep your fingers off that switch until you have landed.'; if (kind !== 'person') kind = 'crash'; }
     else if (this.dead) {
       const where = wet ? 'landed in the water' : kind === 'person' ? 'hit a person' : kind === 'crash' && detail.startsWith('Your drone hit ') ? detail.slice(11, -1) : 'hit the ground', fell = Math.round(this.deadFrom);
       kind = 'battery'; title = 'Battery empty'; detail = fell < 2 ? `The motors stopped just above the ground, and the drone ${where}.` : `The motors stopped ${settings.imperial ? `${Math.round(fell * 3.281)} ft` : `${fell} m`} up, and the drone ${where}.`;
@@ -349,7 +355,7 @@ export class Game {
     this.locks(dt);
     if (this.dead) this.drop(dt);
     else if (this.isFpv) {
-      if (!this.fpv.flying && this.armed && this.sticks.throttle > 0.5) this.takeoff();
+      const low = this.fpv.real = this.input.low && this.fpv.acro; if (!this.fpv.flying && this.armed && this.sticks.throttle > (low ? 0 : 0.5)) this.takeoff();
       this.fpv.step(this.sticks, dt, this.wind.clone().add(this.gust), settings.drain, this.hurt);
       // Past the edge of the training area the signal fades, so the drone is turned back gently.
       const r = Math.hypot(p.x, p.z), edge = this.rulesOn ? 620 : 900; if (r > edge) { this.fpv.vel.x -= (p.x / r) * (r - edge) * dt; this.fpv.vel.z -= (p.z / r) * (r - edge) * dt; }
@@ -389,7 +395,7 @@ export class Game {
         return this.end('crash', 'You crashed', `Your drone hit the ground at ${Math.round(this.vel.length() * 3.6)} km/h.`, 'Stop completely before you descend, and slow down for the last few metres.');
       }
       const climbing = this.vel.y > 0 || (!this.isFpv && this.atom.phase === 'takeoff');
-      if (!climbing && (this.isFpv ? this.sticks.throttle <= 0 : this.atom.phase === 'landing' || this.sticks.throttle < -0.1)) this.landed(ground);
+      if (!climbing && (this.isFpv ? this.sticks.throttle <= (this.fpv.real ? -0.6 : 0) : this.atom.phase === 'landing' || this.sticks.throttle < -0.1)) this.landed(ground);
       else { p.y = ground + foot + 0.001; if (this.vel.y < 0) this.vel.y = 0; }
     }
   }

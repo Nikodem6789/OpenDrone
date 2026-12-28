@@ -132,7 +132,11 @@ const SOUNDS = {
 };
 export type Sfx = keyof typeof SOUNDS;
 const last = new Map<Sfx, number>();
+/** Told about every sound, so that a controller can shake along even when the sound is off. */
+let feel: (name: Sfx, k?: number) => void = () => {};
+export const onSfx = (f: typeof feel) => (feel = f);
 export function sfx(name: Sfx, k?: number) {
+  feel(name, k);
   if (!ctx || !settings.sound || ctx.state !== 'running') return; const t = ctx.currentTime; if (t - (last.get(name) ?? -1) < 0.03) return; last.set(name, t); (SOUNDS[name] as (k?: number) => void)(k);
 }
 /** Reads a warning aloud, if that is switched on and the device has a voice. */
