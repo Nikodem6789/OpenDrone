@@ -1,7 +1,7 @@
 // Flies the game in a real Safari or Firefox and writes what it saw into a folder. It talks to the browser's own driver, so nothing has to be installed.
 // node browsers.cjs <safari|firefox|webkit|chrome> <address of the game> <folder>
 'use strict';
-const { execFileSync, spawn } = require('node:child_process'), fs = require('node:fs'), path = require('node:path');
+const { spawn } = require('node:child_process'), fs = require('node:fs'), path = require('node:path');
 const [browser, address, folder] = process.argv.slice(2), seen = { browser, ok: false, maps: {} }; fs.mkdirSync(folder, { recursive: true });
 const { run, args = [], port, want } = {
   safari: { run: 'safaridriver', args: ['-p', '4491'], port: 4491, want: { browserName: 'safari' } },
@@ -17,8 +17,9 @@ async function call(method, url, body) { const r = await fetch(`http://127.0.0.1
 /** Runs code in the page. It may use await. */
 const ask = (code) => call('POST', '/execute/async', { script: `const done = arguments[arguments.length - 1]; (async () => { ${code} })().then((v) => done({ v }), (e) => done({ e: String(e && e.stack || e) }));`, args: [] }).then((r) => { if (r?.e) throw new Error(r.e.slice(0, 500)); return r?.v; });
 async function until(code, seconds) { for (const end = Date.now() + seconds * 1000; Date.now() < end; await wait(250)) if (await ask(`return !!(${code})`)) return; throw new Error(`Waited ${seconds} s for: ${code}. The page says: ${await ask('return document.body.textContent.slice(-300)')}`); }
-/** Safari's own pictures leave out most of the page, so on a Mac the whole screen is photographed. */
-const picture = async (name) => { const f = path.join(folder, `${browser}-${name}.png`); if (browser === 'safari') execFileSync('screencapture', ['-x', f]); else fs.writeFileSync(f, Buffer.from(await call('GET', '/screenshot'), 'base64')); };
+/** Safari's own pictures leave out most of the page, and on GitHub's virtual Macs it paints no page at all. So there the 3D picture itself is saved, without the buttons. */
+const DRAWN = "const c = document.querySelector('canvas.view'); return await new Promise((ok) => requestAnimationFrame(() => ok(c.toDataURL('image/jpeg', 0.9).split(',')[1])));";
+const picture = async (name) => { const own = browser === 'safari'; fs.writeFileSync(path.join(folder, `${browser}-${name}.${own ? 'jpg' : 'png'}`), Buffer.from(own ? await ask(DRAWN) : await call('GET', '/screenshot'), 'base64')); };
 
 (async () => {
   for (let i = 0; ; i++) { try { await fetch(`http://127.0.0.1:${port}/status`); break; } catch (e) { if (i > 60) throw e; await wait(500); } }
@@ -29,7 +30,7 @@ const picture = async (name) => { const f = path.join(folder, `${browser}-${name
   for (const map of ['valley', 'city', 'canyon', 'island', 'peak']) {
     await ask(`Object.assign(settings, { rules: false, training: false, mode: 'free', craft: 'atom', map: '${map}', wind: 0, tips: false }); document.querySelector('.flynow').click();`); await until('game.running && input.enabled', 60); await ask('game.arm(); game.takeoff();'); await until('game.agl > 1', 60);
     seen.maps[map] = await ask("let n = 0; const t = performance.now(); await new Promise((ok) => { const f = () => { n++; performance.now() - t < 4000 ? requestAnimationFrame(f) : ok(); }; requestAnimationFrame(f); }); return { fps: Math.round(n / (performance.now() - t) * 1000), level: game.quality, resolution: +game.pacer.scale.toFixed(2) };"); await picture(map);
-    if (map === 'valley') { seen.photo = await ask("const c = game.photo(); return c ? 'yes' : 'no';").catch((e) => 'FAILED ' + e.message); await ask("game.end('crash', 'You crashed', 'a', 'b');"); await until("document.querySelector('.panel.over')", 20); await ask("[...document.querySelectorAll('.panel button')].find((b) => /Repair/.test(b.textContent)).click();"); await until("document.querySelector('.bench')", 20); await wait(1500); await picture('workbench'); await ask("document.querySelector('.bench .back').click();"); await wait(500); }
+    if (map === 'valley') { seen.photo = await ask("const b = await game.photo(); if (!b) return 'none'; const i = await createImageBitmap(b); return `${b.type}, ${i.width}x${i.height}, ${Math.round(b.size / 1000)} kB`;").catch((e) => 'FAILED ' + e.message); await ask("game.end('crash', 'You crashed', 'a', 'b');"); await until("document.querySelector('.panel.over')", 20); await ask("[...document.querySelectorAll('.panel button')].find((b) => /Repair/.test(b.textContent)).click();"); await until("document.querySelector('.bench')", 20); await wait(1500); await picture('workbench'); await ask("document.querySelector('.bench .back').click();"); await wait(500); }
     await ask("[...document.querySelectorAll('.panel button')].find((b) => /Home/.test(b.textContent))?.click(); if (document.querySelector('#app').dataset.screen !== 'home') { document.querySelector('button.back').click(); await new Promise((r) => setTimeout(r, 400)); [...document.querySelectorAll('.panel button')].find((b) => /Home/.test(b.textContent))?.click(); }"); await until("document.querySelector('#app').dataset.screen === 'home'", 20);
   }
   seen.wrong = await ask('return wrong;'); seen.ok = !seen.wrong.length;

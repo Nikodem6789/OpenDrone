@@ -63,11 +63,12 @@ function start() {
   /** The workbench takes over the picture until the drone is mended or you walk away. */
   let bench: Repair | null = null;
   const openBench = (landed: boolean) => {
-    if (bench) return; input.enabled = false; input.release(); hud.close(); quiet(); game.paused = true; app.dataset.screen = 'bench'; const shut = () => { bench?.close(); bench = null; app.dataset.screen = 'flight'; resize(); };
-    bench = new Repair(game, landed, {
+    if (bench) return; input.enabled = false; input.release(); hud.close(); quiet(); game.paused = true; app.dataset.screen = 'bench'; const shut = () => { bench?.close(); bench = null; app.dataset.screen = 'flight'; resize(); }, leave = () => { shut(); if (landed) resume(); else if (game.over) S.endPanel(nav, game.over, game, replay); };
+    try { bench = new Repair(game, landed, {
       fly(d) { shut(); if (landed) { game.mend(d); resume(); return; } hud.closeReplay(true); closeEnd = false; game.reset(d); game.running = true; hud.begin(); resume(); sfx('plug'); },
-      leave() { shut(); if (landed) resume(); else if (game.over) S.endPanel(nav, game.over, game, replay); },
-    }); app.append(bench.el); resize();
+      leave,
+    }); } catch (e) { console.error(e); leave(); hud.toast('The workbench did not open'); return; }
+    app.append(bench.el); resize();
   };
   const leaveBench = () => bench?.el.querySelector<HTMLElement>('.back')?.click();
   const nav: S.Nav = {
