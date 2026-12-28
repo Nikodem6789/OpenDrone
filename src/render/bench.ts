@@ -6,6 +6,7 @@ import type { Craft } from '../sim/craft';
 import type { Damage } from '../sim/damage';
 import { rng } from '../sim/noise';
 import { craftModel, type DroneModel } from './drones';
+import { free } from './look';
 
 /** A place on the drone: a corner, the camera, or the body. */
 export type Spot = 0 | 1 | 2 | 3 | 'camera' | 'body';
@@ -30,10 +31,10 @@ export class Bench {
   readonly scene = new T.Scene(); readonly camera = new T.PerspectiveCamera(36, 16 / 9, 0.02, 12); readonly model: DroneModel;
   private stand = new T.Group(); private driver = new T.Group(); private arrow = new T.Group(); private span: number;
   private yaw = 0.7; private pitch = 0.72; private dist = 1; private aim = new T.Vector3(); private want = { yaw: 0.7, pitch: 0.72, dist: 1, aim: new T.Vector3() }; private first = true;
-  private at: Spot | 'all' = 'all'; private work: { corner: number; turn: number; press: number } | null = null; private speed = [0, 0, 0, 0]; private env: T.Texture; private made: { dispose(): void }[] = [];
+  private at: Spot | 'all' = 'all'; private work: { corner: number; turn: number; press: number } | null = null; private speed = [0, 0, 0, 0]; private env: { texture: T.Texture; dispose(): void }; private made: { dispose(): void }[] = [];
 
   constructor(r: T.WebGLRenderer, craft: Craft, paint: number | null, guards: boolean, shadow: number) {
-    const s = this.scene, keep = <X extends { dispose(): void }>(x: X) => { this.made.push(x); return x; }, pm = new T.PMREMGenerator(r); this.env = pm.fromScene(new RoomEnvironment(), 0.03).texture; pm.dispose(); s.environment = this.env; s.environmentIntensity = 0.42; s.background = new T.Color(0x0a1024);
+    const s = this.scene, keep = <X extends { dispose(): void }>(x: X) => { this.made.push(x); return x; }, pm = new T.PMREMGenerator(r), room = new RoomEnvironment(); this.env = pm.fromScene(room, 0.03); pm.dispose(); room.dispose(); s.environment = this.env.texture; s.environmentIntensity = 0.42; s.background = new T.Color(0x0a1024);
     const std = (color: number, roughness = 0.5, metalness = 0, more: T.MeshStandardMaterialParameters = {}) => keep(new T.MeshStandardMaterial({ color, roughness, metalness, ...more }));
     const add = (g: T.BufferGeometry, m: T.Material, p: T.Object3D = s) => { keep(g); const o = new T.Mesh(g, m); o.castShadow = o.receiveShadow = true; p.add(o); return o; };
     add(new T.PlaneGeometry(3.2, 2.2).rotateX(-Math.PI / 2).translate(0, -0.0031, -0.2), std(0xffffff, 0.62, 0, { map: keep(woodTexture()) })).castShadow = false;
@@ -55,7 +56,7 @@ export class Bench {
     const bow = std(0xffc928, 0.5, 0, { emissive: 0xffc928, emissiveIntensity: 0.7 }), R = 0.026; add(new T.TorusGeometry(R, 0.0022, 10, 40, 4.6).rotateX(-Math.PI / 2), bow, this.arrow); add(new T.ConeGeometry(0.0066, 0.015, 18).rotateX(-Math.PI / 2).translate(R, 0, 0).rotateY(4.75), bow, this.arrow); this.arrow.traverse((o) => (o.castShadow = false)); this.arrow.visible = false; s.add(this.arrow);
 
     const lamp = new T.SpotLight(0xfff0da, 7.5, 0, 0.62, 0.55); lamp.position.set(-0.55, 0.95, 0.35); lamp.target.position.set(0, 0, 0); s.add(lamp, lamp.target); const rim = new T.DirectionalLight(0x9db8ff, 0.55); rim.position.set(0.7, 0.5, -0.8); s.add(rim, new T.HemisphereLight(0xdfe8ff, 0x3a2a1c, 0.35));
-    if (shadow) { lamp.castShadow = true; lamp.shadow.mapSize.set(shadow, shadow); lamp.shadow.bias = -0.0004; lamp.shadow.normalBias = 0.0006; lamp.shadow.radius = 3; lamp.shadow.camera.near = 0.3; lamp.shadow.camera.far = 2.4; }
+    if (shadow) { keep(lamp.shadow); lamp.castShadow = true; lamp.shadow.mapSize.set(shadow, shadow); lamp.shadow.bias = -0.0004; lamp.shadow.normalBias = 0.0006; lamp.shadow.radius = 3; lamp.shadow.camera.near = 0.3; lamp.shadow.camera.far = 2.4; }
     else { const b = add(new T.PlaneGeometry(1, 1).rotateX(-Math.PI / 2).translate(0, 0.0004, 0), keep(new T.MeshBasicMaterial({ transparent: true, depthWrite: false, map: keep(canvas(64, 64, (g) => { const f = g.createRadialGradient(32, 32, 2, 32, 32, 31); f.addColorStop(0, 'rgba(4,8,24,.75)'); f.addColorStop(1, 'rgba(4,8,24,0)'); g.fillStyle = f; g.fillRect(0, 0, 64, 64); })) }))); b.castShadow = false; b.scale.set(this.span * 1.15, 1, this.span * 1.15); }
     this.look('all'); this.update(0);
   }
@@ -98,6 +99,6 @@ export class Bench {
   /** lift: how far the drone moves up on the picture, to make room for the panel below. */
   size(w: number, h: number, side: number, lift: number) { const c = this.camera; c.aspect = w / h; c.setViewOffset(w, h, side * w, lift * h, w, h); c.updateProjectionMatrix(); this.look(this.at); }
   dispose() {
-    this.env.dispose(); this.made.forEach((o) => o.dispose()); this.model.root.traverse((o) => { if (o instanceof T.Mesh) { o.geometry.dispose(); const m = o.material as T.MeshStandardMaterial; m.map?.dispose(); m.dispose(); } });
+    this.env.dispose(); this.made.forEach((o) => o.dispose()); free(this.model.root);
   }
 }

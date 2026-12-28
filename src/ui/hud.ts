@@ -171,13 +171,13 @@ export class Hud {
   private async saveReplay() {
     const g = this.game, R = g.replay, b = this.$.rsave; if (!R || this.saving || b.classList.contains('busy')) return;
     const say = (t: string) => { b.lastChild!.textContent = t; }, ask = ++this.asked, copy = g.copyReplay(), done = () => { b.classList.remove('busy'); say('Save video'); };
-    b.classList.add('busy'); say('Saving 0%');
+    b.classList.add('busy'); say('Saving 0%'); g.setSharp(g.filmSize);
     const made = await VideoExport.open(g.canvas, copy.seconds).catch(() => null); if (ask !== this.asked || !g.replay) { made?.cancel(); return; }
-    if (!made) { done(); this.filmReplay(); return; }
+    if (!made) { g.setSharp(0); done(); this.filmReplay(); return; }
     this.making = made;
     g.exporter = () => {
       const last = made.work(copy.draw); say(`Saving ${Math.min(99, Math.floor(made.progress * 100))}%`); if (!last) return made.slow;
-      g.exporter = null;
+      g.exporter = null; g.setSharp(0);
       made.finish().then(async (blob) => { if (ask !== this.asked) return; this.making = null; await album.add('video', blob); done(); sfx('cut'); this.toast('Video saved to Album'); })
         .catch(() => { if (ask !== this.asked) return; this.making = null; made.cancel(); done(); this.filmReplay(); });
       return false;
@@ -217,7 +217,7 @@ export class Hud {
     const g = this.game, S = g.senses, line = (a: string, b: string) => h('div.kv', null, h('span', null, a), h('b', null, b));
     if (k === 'strikes') this.popup(k, 'left', h('h3', null, `${g.region.name} rules`), h('p', null, `Three strikes and you start again. You have ${g.referee.strikes.length}.`), ...g.referee.strikes.map((s, i) => line(`${i + 1}. ${s.violation.title}`, s.reason)));
     if (k === 'gim') this.popup(k, 'rightp', h('h3', null, 'Gimbal'), line('Tilt', `${Math.round(g.atom.gimbal)}°`), line('Range', '+20° to -90°'), h('button.wide', { onclick: () => { this.action('gimbal'); this.close(); } }, 'Switch 0° / -90°'));
-    if (k === 'sat') this.popup(k, 'rightp', h('h3', null, 'Position'), ...(g.isFpv ? [h('p', null, 'This drone has no satellite receiver. It goes where you steer it.')] : [line('Satellites', String(S.sats)), line('GNSS', { good: 'Good', low: 'Low', none: 'None' }[S.gnss]), line('Held by', S.gnss === 'good' ? 'Satellites' : S.vision ? 'Downward cameras' : S.gnss === 'low' ? 'Few satellites' : 'Nothing'), line('Compass', S.compass > 0.3 ? 'Disturbed' : 'Good'), line('Obstacle cameras', { around: 'On all sides', down: 'Below only', none: 'None' }[g.craft.sees])]));
+    if (k === 'sat') this.popup(k, 'rightp', h('h3', null, 'Position'), ...(g.isFpv ? [h('p', null, g.craft.maker === 'FPV' ? 'This drone has no satellite receiver. It goes where you steer it.' : 'Holding its position is not simulated for this drone. It goes where you steer it.')] : [line('Satellites', String(S.sats)), line('GNSS', { good: 'Good', low: 'Low', none: 'None' }[S.gnss]), line('Held by', S.gnss === 'good' ? 'Satellites' : S.vision ? 'Downward cameras' : S.gnss === 'low' ? 'Few satellites' : 'Nothing'), line('Compass', S.compass > 0.3 ? 'Disturbed' : 'Good'), line('Obstacle cameras', { around: 'On all sides', down: 'Below only', none: 'None' }[g.craft.sees])]));
     if (k === 'rc') this.popup(k, 'rightp', h('h3', null, 'Radio signal'), line('Strength', S.lost ? 'Lost' : `${Math.round(S.signal * 100)}%, ${['lost', 'weak', 'fair', 'good', 'strong'][S.bars]}`), line('Between you and it', S.wall > 1 ? 'Hill or walls' : 'Open air'), line('Range in the open', `${dist(g.craft.range)} ${distUnit()}`));
     if (k === 'bat') this.popup(k, 'batp', h('h3', null, 'Battery'), line('Level', `${Math.ceil(g.battery)}%`), line('Flight time left', clock(this.left())), line('Temperature', `${Math.round(S.temp)} °C`), ...(g.isFpv ? [] : [...(g.airborne ? [line('Needed to fly home', `${Math.max(1, Math.ceil(g.need))}%`)] : []), line('Until auto return', clock(Math.max(0, this.left() * (1 - 20 / Math.max(20, g.battery))))), line('Until forced landing', clock(Math.max(0, this.left() * (1 - 7 / Math.max(7, g.battery)))))]));
   }
@@ -252,7 +252,7 @@ export class Hud {
     }
   }
   private snap() {
-    const g = this.game; g.render(); g.canvas.toBlob((b) => { if (b) void album.add('photo', b); }, 'image/jpeg', 0.92);
+    const g = this.game; void g.photo().then((b) => { if (b) void album.add('photo', b); });
     g.photographed(); sfx('shutter'); this.feed.classList.add('flash'); setTimeout(() => this.feed.classList.remove('flash'), 110);
   }
   private record() {

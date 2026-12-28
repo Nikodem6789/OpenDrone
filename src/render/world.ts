@@ -10,7 +10,7 @@ import { PlaneView } from './planes';
 import { Flakes } from './flakes';
 import { buildAirport, type Airport } from './airport';
 import { FarShade } from './shade';
-import { SKY, dress, dressOf, look, noShade, shadowStyle } from './look';
+import { SKY, dress, dressOf, free, look, noShade, shadowStyle } from './look';
 import { M, box, canvasTexture, lattice, lay, rod, strip, type V3 } from './tools';
 import * as L from '../sim/layout';
 import { bladeTips, guyWires, powerLines } from '../sim/colliders';
@@ -34,7 +34,7 @@ export class WorldView {
   readonly planes: PlaneView; private field: Airport | null = null;
   private beacons: T.Mesh[] = [];
   private gates: T.Mesh[] = [];
-  private sky!: T.Mesh; private puffs: CloudView; private lamps: T.MeshStandardMaterial | null = null;
+  private sky!: T.Mesh; private mirror!: { texture: T.Texture; dispose(): void }; private puffs: CloudView; private lamps: T.MeshStandardMaterial | null = null;
   private trees: Trees; private far: FarShade; private grass: Grass | null = null; private flakes: Flakes | null = null;
   private course = new T.Group(); private hoops: T.Mesh[] = []; private stars: T.InstancedMesh | null = null;
   private sunDir = new T.Vector3(...L.MAP.look.sunDir).normalize();
@@ -85,7 +85,7 @@ export class WorldView {
   private buildReflections(renderer: T.WebGLRenderer) {
     const g = new T.PMREMGenerator(renderer), room = new T.Scene(), dome = new T.Mesh(this.sky.geometry, this.sky.material); dome.frustumCulled = false;
     const floor = new T.Mesh(new T.CircleGeometry(900, 24).rotateX(-Math.PI / 2).translate(0, -30, 0), new T.MeshBasicMaterial({ color: L.MAP.look.floor }));
-    room.add(dome, floor); this.scene.environment = g.fromScene(room, 0.02, 1, 3000).texture; this.scene.environmentIntensity = 0.55; g.dispose();
+    room.add(dome, floor); this.mirror = g.fromScene(room, 0.02, 1, 3000); this.scene.environment = this.mirror.texture; this.scene.environmentIntensity = 0.55; g.dispose(); free(floor);
   }
 
   /** You, seen from outside. Hidden while looking through your eyes. */
@@ -288,7 +288,7 @@ export class WorldView {
 
   /** Draws the see-through walls for the chosen country's restricted areas. */
   setRegion(r: Region | null) {
-    this.zones.clear(); if (!r) return;
+    free(this.zones); this.zones.clear(); if (!r) return;
     const fade = canvasTexture(8, 128, (g) => { const q = g.createLinearGradient(0, 0, 0, 128); q.addColorStop(0, 'rgba(255,255,255,0)'); q.addColorStop(0.75, 'rgba(255,255,255,.35)'); q.addColorStop(1, 'rgba(255,255,255,.9)'); g.fillStyle = q; g.fillRect(0, 0, 8, 128); });
     for (const q of L.ZONES) {
       const rule = r.zones[q.id]; if (!rule) continue;
@@ -319,7 +319,7 @@ export class WorldView {
 
   /** Puts up the race rings or the stars for the chosen game mode. */
   setRun(run: Run | null) {
-    this.course.clear(); this.hoops = []; this.stars = null;
+    free(this.course); this.course.clear(); this.hoops = []; this.stars = null;
     if (run?.mode === 'race') run.course.forEach((g, i) => {
       const last = i === run.course.length - 1, o = new T.Mesh(new T.TorusGeometry(g.r, 0.16, 10, 56), new T.MeshStandardMaterial({ color: 0x101418, emissive: last ? 0xffc82e : 0x18c8ff, transparent: true })), y = L.terrain(g.x, g.z) + g.y;
       o.position.set(g.x, y, g.z); o.rotation.y = -g.a; this.course.add(o); this.hoops.push(o);
@@ -338,11 +338,7 @@ export class WorldView {
   }
   /** Frees the graphics memory when you move to another map. */
   dispose() {
-    this.scene.traverse((o) => {
-      const m = o as T.Mesh; if (!m.isMesh) return; m.geometry.dispose(); if ((o as T.InstancedMesh).isInstancedMesh) (o as T.InstancedMesh).dispose();
-      for (const q of [m.material].flat()) { if (!(q instanceof T.ShaderMaterial)) for (const v of Object.values(q)) if (v instanceof T.Texture) v.dispose(); q.dispose(); }
-    });
-    this.planes.dispose(); this.puffs.dispose(); look.cloudMap.value.dispose(); this.far.dispose(); this.scene.environment?.dispose(); this.sun.shadow.dispose();
+    free(this.scene); this.planes.dispose(); this.puffs.dispose(); look.cloudMap.value.dispose(); this.far.dispose(); this.mirror.dispose(); this.sun.shadow.dispose();
   }
   /** Draws less without building the map again: for when a flight turns out to be too much for the device. */
   lighten(d: Detail) { this.trees.setReach(d.trees); this.puffs.thin(Math.min(1, d.clouds / this.detail.clouds)); this.grass?.thin(d.grass); this.flakes?.thin(d.flakes); }

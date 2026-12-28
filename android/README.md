@@ -6,6 +6,7 @@ A small app that plays [the website](https://nikodem6789.github.io/OpenDrone/) f
 - **Without internet**, or when the website does not start within 12 seconds, it plays the downloaded copy. A copy also comes with the app, so it works offline from the first start.
 - Settings, medals and the album are shared between both, because the copy is served at the website's own address.
 - Saving from the album puts photos in Pictures/OpenDrone and videos in Movies/OpenDrone.
+- Besides touch and tilt you can fly with a console controller over Bluetooth or USB, or with an RC transmitter that acts as a USB joystick. The app reads them itself (`Pads.java`), because Android's web view often does not hand them to the page. The phone or the controller shakes when you hit something.
 
 ## Build it
 

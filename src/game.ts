@@ -17,7 +17,7 @@ import { ColliderWorld } from './sim/colliders';
 import { Referee, type Strike } from './sim/referee';
 import { approaching, evaluate, region, type Region, type Violation } from './sim/rules';
 import { WorldView } from './render/world';
-import { look } from './render/look';
+import { free, look } from './render/look';
 import { craftModel, type DroneModel } from './render/drones';
 import { DAILY_XP, GHOST_SIZE, GHOST_STEP, addXp, bestOf, daily, level, loadGhost, record, saveGhost, type Ghost } from './progress';
 import { F, Tape, type ReplayCam } from './replay';
@@ -73,7 +73,7 @@ export class Game {
   /** The motors have stopped in the air and the drone is falling: the battery is empty, or a propeller came off. */
   dead = false; cause: 'battery' | 'prop' | 'switch' = 'battery'; private deadFrom = 0; private power = new PowerLog();
   /** Set while recording, because a video cannot change size part way through. */
-  keepSize = false; private wreckSpin = new T.Quaternion();
+  keepSize = false; private sharp = 0; private wreckSpin = new T.Quaternion();
   /** How much is drawn. It is chosen when a map is built, and can drop during a flight. */
   quality: Level = 'medium'; detail: Detail = DETAIL.medium; readonly pacer = new Pacer(); private stage!: Stage; private size = [0, 0];
   private acc = 0; private checkAcc = 0; private spin = 0; private lowWarned = 0;
@@ -110,7 +110,7 @@ export class Game {
     }
     const own = buildOf(settings.craft); this.setup = settings.factory && settings.mode !== 'free' ? { ...stock(), guards: own.guards } : own; const base = craftOf(settings.craft), add = this.setup.guards && !base.guards; this.craft = tuned(base, this.setup);
     const paint = PAINTS[settings.paint]?.level <= level() ? settings.paint : 0, key = `${this.craft.id}.${paint}.${add}`;
-    if (this.modelKey !== key) { this.model?.root.removeFromParent(); this.model = craftModel(this.craft.id, PAINTS[paint].color, add); this.modelKey = key; }
+    if (this.modelKey !== key) { if (this.model) { free(this.model.root); this.model.root.removeFromParent(); } this.model = craftModel(this.craft.id, PAINTS[paint].color, add); this.modelKey = key; }
     this.model.root.traverse((o) => (o.userData.moves = true)); this.view.finish(this.model.root); this.view.scene.add(this.model.root);
   }
   /** True when the chosen map or graphics level is not the one that is built. */
@@ -158,7 +158,7 @@ export class Game {
     this.zoom = 1; this.flightTime = 0; this.travelled = 0; this.gate = 0; this.lowWarned = 0; this.trickCount = 0; this.counted = false; this.spin = 0; this.acc = 0;
     this.seen.clear(); this.chase.set(0, L.terrain(0, 0) + 2.4, 6);
     const mode = settings.mode; this.run = mode === 'free' ? null : new Run(mode, L.COURSE, () => this.placeStar());
-    this.ghostModel?.removeFromParent(); this.ghostModel = null; this.path = []; this.ghost = mode === 'race' ? loadGhost(settings.map, this.craft.id) : null;
+    if (this.ghostModel) { free(this.ghostModel); this.ghostModel.removeFromParent(); } this.ghostModel = null; this.path = []; this.ghost = mode === 'race' ? loadGhost(settings.map, this.craft.id) : null;
     if (this.ghost) { const m = craftModel(this.craft.id, null).root, see = new T.MeshBasicMaterial({ color: 0x9fe8ff, transparent: true, opacity: 0.32, depthWrite: false }); m.traverse((o) => { if (o instanceof T.Mesh) { o.material = see; o.castShadow = false; } }); m.visible = false; this.ghostModel = m; this.view.scene.add(m); }
     this.view.setRun(this.run);
     this.tasks = !this.training ? [] : [
@@ -571,7 +571,7 @@ export class Game {
   }
   /** Starts a replay of the last few seconds. The flight waits until endReplay. */
   startReplay(seconds: number, cam: ReplayCam, speed: number) { const to = this.tape.end, from = Math.max(this.tape.start, to - seconds); this.replay = { from, to, t: from, speed, cam, playing: true, loop: true }; this.track.set(1e9, 0, 0); }
-  endReplay() { this.replay = null; this.exporter = null; this.track.set(1e9, 0, 0); this.debris.forEach((d) => (d.mesh.visible = this.crashed && d.mesh.position.x < 1e5)); }
+  endReplay() { this.replay = null; this.exporter = null; if (this.sharp) this.setSharp(0); this.track.set(1e9, 0, 0); this.debris.forEach((d) => (d.mesh.visible = this.crashed && d.mesh.position.x < 1e5)); }
   /** Draws frames of a video being saved, before the picture you see is drawn over them. True to leave that one out. */
   exporter: (() => boolean) | null = null;
   /** A second run through the replay, separate from the one on the screen. */
@@ -690,10 +690,19 @@ export class Game {
     const shadows = this.renderer.shadowMap.autoUpdate; this.renderer.shadowMap.autoUpdate = false; this.renderer.setRenderTarget(r.feed); this.renderer.render(this.view.scene, r.lens); this.renderer.setRenderTarget(null); this.renderer.shadowMap.autoUpdate = shadows;
     m.visible = was; r.root.visible = true; this.view.pilot.visible = false;
   }
+  /** Photos and saved replays get their own number of pixels, so they stay sharp where the game draws fewer to stay smooth. 0: back to the screen. */
+  setSharp(pixels: number) { this.sharp = pixels; this.resize(this.size[0], this.size[1]); }
+  /** Pixels in a saved replay. */
+  get filmSize() { return Math.min(1920 * 1080, Math.max(1280 * 720, this.detail.pixels)); }
+  /** A photo of what is on the screen right now. */
+  photo() {
+    const c = this.canvas, want = Math.min(2560 * 1440, Math.max(1920 * 1080, this.detail.pixels)), more = !this.keepSize && c.width * c.height < want * 0.8; if (more) this.setSharp(want); if (!more || !this.running) this.render();
+    const shot = new Promise<Blob | null>((ok) => c.toBlob(ok, 'image/jpeg', 0.92)); if (more) this.setSharp(0); return shot;
+  }
   resize(w: number, h: number) {
     if (w < 2 || h < 2) return;
     this.size = [w, h];
-    const ratio = Math.min(Math.min(devicePixelRatio, this.detail.ratio), Math.sqrt(this.detail.pixels / (w * h))) * (this.keepSize ? 1 : this.pacer.scale); this.renderer.setPixelRatio(ratio); this.renderer.setSize(w, h, false);
+    const ratio = this.sharp ? Math.sqrt(this.sharp / (w * h)) : Math.min(Math.min(devicePixelRatio, this.detail.ratio), Math.sqrt(this.detail.pixels / (w * h))) * (this.keepSize ? 1 : this.pacer.scale); this.renderer.setPixelRatio(ratio); this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
     if (this.running) this.render(); // resizing blanks the picture, so redraw before it is shown
   }

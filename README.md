@@ -29,7 +29,7 @@ npm run build:single   # one HTML file in dist-single/ that opens offline
 - **Maps:** Training Valley, Dusk City, Red Canyon, Coral Island and Frost Peak.
 - **Daily challenge and levels:** a new challenge every day. Flying and medals earn XP, and levels unlock paint.
 - **No rules or country rules:** fly anywhere, or pick the United States, United Kingdom, European Union, Canada, Australia or Japan. The height limit, no-fly zones, and distances from people and buildings all change.
-- **Instant replay:** watch the last 3 to 60 seconds at any time, also after a crash. Choose the camera and speed, and save it as a video without playing it again.
+- **Instant replay:** watch the last 3 to 60 seconds at any time, also after a crash. Choose the camera and speed, and save it as a video without playing it again. Saved replays and photos are sharp also where the game itself draws fewer pixels to stay smooth.
 - **Workshop:** change motors, propellers and battery, add propeller guards, and tune speed, climb, acceleration, turning and flight time. Every part has a price in weight or flight time. A tuned drone wins no medals, so games use the factory setup unless you say otherwise.
 - **Propeller guards:** they take a knock against a wall up to about 5 m/s, wear down, and break when you hit something harder. Without them the blades hit first.
 - **Damage and repairs:** a crash breaks the parts that were hit, and you feel it in the air: vibration, drifting, less power, a cracked lens. After a crash in free flight you can fix the drone on the workbench: find the damage, bend arms straight, solder motors, screw on propellers, clean the camera, set the compass and test the motors.

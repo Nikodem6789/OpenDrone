@@ -67,6 +67,7 @@ function start() {
       leave() { shut(); if (landed) resume(); else if (game.over) S.endPanel(nav, game.over, game, replay); },
     }); app.append(bench.el); resize();
   };
+  const leaveBench = () => bench?.el.querySelector<HTMLElement>('.back')?.click();
   const nav: S.Nav = {
     input,
     fly() {
@@ -88,7 +89,7 @@ function start() {
   });
   game.onEnd = (e) => { input.enabled = false; hud.stopRecording(); hud.close(); closeEnd = true; S.endPanel(nav, e, game, replay); };
   input.onAction = (a) => {
-    if (bench) return;
+    if (bench) { if (a === 'pause') leaveBench(); return; }
     if (a === 'restart') { if (flying && !game.replay && (game.over || (settings.mode !== 'free' && !game.paused))) { S.closePanel(true); nav.restart(); } return; }
     if (game.replay) { if (a === 'pause' || a === 'replay') hud.closeReplay(); return; }
     if (a === 'replay') { if (input.enabled || (flying && game.over && closeEnd)) replay(); return; }
@@ -99,7 +100,7 @@ function start() {
   const focus = new Focus(() => bench?.el ?? panels.querySelector<HTMLElement>('.panel') ?? (game.replay ? hud.el.querySelector<HTMLElement>('.rbar') : flying ? null : home)), open = () => panels.querySelector<HTMLElement>('.panel');
   input.onMenu = (m, keys) => {
     if (m === 'press' || m === 'release') { if (m === 'press') startAudio(); focus.press(m === 'press'); }
-    else if (m === 'back') { if (bench) bench.el.querySelector<HTMLElement>('.back')?.click(); else if (open()) open()!.querySelector<HTMLElement>('header .x')?.click(); else if (game.replay) hud.closeReplay(); }
+    else if (m === 'back') { if (bench) leaveBench(); else if (open()) open()!.querySelector<HTMLElement>('header .x')?.click(); else if (game.replay) hud.closeReplay(); }
     else if (m === 'start') { if (open() && game.paused && !bench) open()!.querySelector<HTMLElement>('header .x')?.click(); }
     else { focus.move(m); if (!keys) sfx('tick'); }
   };

@@ -82,7 +82,7 @@ const cruise = () => ({ gear: 0, power: 0.55 }), climbing = (p: Now) => p.pitch 
 
 const plan: Record<MapId, () => Flight[]> = {
   valley: () => { const v = visit(), c = circuit(); return [
-    // Two circuits of the trainer fit in one visit of the big plane, timed so that they never share the runway.
+    // Three circuits of the trainer fit in one visit of the big plane, timed so that they never share the runway.
     { id: 'regional', kind: 'turboprop', track: v, every: c.length * 3, from: -8, look: (p, h) => ({ gear: h < (climbing(p) ? 16 : 130) ? 1 : 0, power: p.speed < 0.5 ? 0.2 : climbing(p) || (h < 1 && p.x > A.x0 + 52 && p.x < A.x0 + 560 && p.z > A.z - 1 && p.speed > 1 && p.accel > 0) ? 1 : 0.35, pitch: h > 2 && p.pitch < 0 ? (h < 14 ? 0.07 : 0.01) : undefined }) },
     { id: 'trainer', kind: 'light', track: c, every: 0, from: CLUB, look: (p, h) => ({ gear: 1, power: climbing(p) || (h < 1 && p.accel > 0) ? 1 : p.pitch < -0.02 ? 0.3 : 0.6, pitch: h > 1 && h < 8 && p.pitch < 0 ? 0.06 : undefined }) },
     { id: 'high', kind: 'airliner', track: line([-6600, 1700, -2500], [6600, 1700, 1100], 205), every: 74, from: 20, look: cruise, trail: true }]; },

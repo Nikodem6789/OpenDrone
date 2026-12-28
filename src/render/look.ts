@@ -100,3 +100,11 @@ export function dress<M extends T.Material>(m: M, o: Dress = {}): M {
   const key = `${o.key ?? ''}|${o.sway ?? 0}|${fine}|${gentle}|${before ?? ''}`; m.customProgramCacheKey = () => key;
   return m;
 }
+
+/** Frees the graphics memory of everything under an object. If something else still uses a part of it, that part is simply sent to the graphics chip again. */
+export function free(root: T.Object3D) {
+  root.traverse((o) => {
+    const m = o as T.Mesh; if (!m.geometry) return; m.geometry.dispose(); if ((o as T.InstancedMesh).isInstancedMesh) (o as T.InstancedMesh).dispose();
+    for (const q of [m.material].flat()) { if (!(q instanceof T.ShaderMaterial)) for (const v of Object.values(q)) if (v instanceof T.Texture) v.dispose(); q.dispose(); }
+  });
+}
