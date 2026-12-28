@@ -76,7 +76,7 @@ npm run build:single   # one HTML file in dist-single/ that opens offline
 | Map size | M | View |
 | Pause | Esc | Menu |
 
-- **Console controllers:** Xbox, PlayStation and Switch, by cable or Bluetooth. They also work in every menu and on the workbench, and they shake when you hit something. Settings, Control lists the buttons with their own names.
+- **Console controllers:** Xbox, PlayStation and Switch, by cable or Bluetooth. They also work in every menu and on the workbench, and they shake when you hit something. If one disconnects in flight, the game pauses. Settings, Control lists the buttons with their own names.
 - **RC transmitters:** radios with EdgeTX or OpenTX over USB (choose USB Joystick), and other radios that act as a joystick. The setup under Settings, Control learns the channels, reversed or not, and a switch to unlock the motors.
 - **DJI remotes with a cable**, such as the RC-N1: in Chrome, Edge and the Windows program, under Settings, Control. Written from public descriptions of how they talk and not yet tried on a real one. Potensic remotes cannot be connected, because nobody has published how they talk.
 - **Touch screens:** two on-screen sticks, 80 to 120 percent in size, a Take off button, and flip buttons for FPV drones.
