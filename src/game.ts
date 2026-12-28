@@ -218,7 +218,7 @@ export class Game {
   land() { if (this.isFpv) this.onToast('FPV drones have no auto landing. Bring it down with the left stick'); else this.atom.land(); }
   rth() {
     if (this.dead) return;
-    if (this.isFpv) { this.onToast('This FPV drone has no GPS, so it cannot fly itself home'); return; }
+    if (this.isFpv) { this.onToast(this.craft.maker === 'FPV' ? 'This FPV drone has no GPS, so it cannot fly itself home' : 'Return to home is not simulated for this drone. Fly it back yourself'); return; }
     if (!this.atom.airborne) return;
     if (this.senses.lost) { this.onToast('No signal. The drone does not hear you yet'); return; }
     if (this.atom.phase === 'fly' && this.senses.gnss === 'none') { this.onToast('No GNSS, so it cannot fly home by itself'); return; }
@@ -364,10 +364,10 @@ export class Game {
     if (!this.dead) { this.power.add(this.flightTime, this.battery, Math.hypot(p.x - this.atom.home.x, p.z - this.atom.home.z), Math.max(0, this.agl)); if (this.battery <= 0) this.powerOut(); }
 
     this.flightTime += dt; this.travelled += this.vel.length() * dt;
-    let hit: string | null = null; // fast drones are checked at several points, so they cannot skip through thin wires
+    let hit: string | null = null, struck: (typeof planes)[number] | undefined; // fast drones are checked at several points, so they cannot skip through thin wires
     const bits = Math.max(1, Math.ceil((this.vel.length() * dt) / 0.12)), radius = (this.isFpv ? 0.12 : 0.19) * this.craft.size * (this.setup.guards && !this.craft.ducts ? 1.15 : 1);
-    for (let i = bits - 1; i >= 0 && !hit; i--) { const k = i / bits, at: [number, number, number] = [p.x - this.vel.x * dt * k, p.y - this.vel.y * dt * k, p.z - this.vel.z * dt * k]; hit = this.colliders.hit(at, radius, t); if (hit) p.set(...at); }
-    for (const q of planes) if (planeDistance(q, p.x, p.y, p.z) < radius) return this.end('crash', '', q.speed > 1 ? 'Your drone hit an aircraft in flight.' : 'Your drone hit a parked plane.', 'A small drone can break a windscreen or an engine and bring down a plane. Go down and move away as soon as you hear one.');
+    for (let i = bits - 1; i >= 0 && !hit && !struck; i--) { const k = i / bits, at: [number, number, number] = [p.x - this.vel.x * dt * k, p.y - this.vel.y * dt * k, p.z - this.vel.z * dt * k]; hit = this.colliders.hit(at, radius, t); struck ??= planes.find((q) => planeDistance(q, ...at) < radius); if (hit || struck) p.set(...at); }
+    if (struck) return this.end('crash', '', struck.speed > 1 ? 'Your drone hit an aircraft in flight.' : 'Your drone hit a parked plane.', 'A small drone can break a windscreen or an engine and bring down a plane. Go down and move away as soon as you hear one.');
     if (hit && (this.dead || !this.bump(radius))) return this.end('crash', 'You crashed', `Your drone hit ${hit}.`, this.advice(hit));
     if (p.y - ground < 2.2) {
       const near = (x: number, z: number) => Math.hypot(p.x - x, p.z - z) < 0.42 && p.y - L.terrain(x, z) < 1.95;
