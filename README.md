@@ -35,7 +35,7 @@ npm run build:single   # one HTML file in dist-single/ that opens offline
 - **Damage and repairs:** a crash breaks the parts that were hit, and you feel it in the air: vibration, drifting, less power, a cracked lens. After a crash in free flight you can fix the drone on the workbench: find the damage, bend arms straight, solder motors, screw on propellers, clean the camera, set the compass and test the motors.
 - **Sensors and warnings:** satellites, radio signal, wind, light and obstacles are worked out from where the drone really is. Towers and canyon walls hide satellites and block the signal, so you get warnings like "Low GNSS: fly with caution", and the drone really drifts, loses its picture or flies home.
 - **Sky:** clouds are solid things you can fly into, and their shadows move over the ground. Planes cross the sky, and in Training Valley some of them land at the airport and take off again. Stay out of their way.
-- **Graphics:** the game looks at your device and picks one of four levels. While you fly it watches the frame rate and adjusts the picture. You can also choose a level yourself.
+- **Graphics:** the game looks at your device and picks one of four levels. While you fly it watches the frame rate and adjusts the picture, but it does not blame your device for a battery saver or a slow screen. You can also choose a level yourself.
 - **Unbreakable:** bounce off things instead of crashing. No medals while it is on.
 - **Battery drain:** a slider from off to 10 times real speed.
 - **Optional training:** off by default. Turn it on before a flight for tasks and tips about obstacles.
