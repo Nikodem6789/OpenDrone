@@ -15,7 +15,8 @@ export interface Settings {
 }
 export interface Stats { flights: number; seconds: number; metres: number; crashes: number; clean: number; tricks: number; best: number; repairs: number; xp: number; daily: string; dailies: number }
 
-const touch = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches;
+/** Phones and tablets, where touch is the main way to steer. */
+export const touch = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches;
 const defaults: Settings = {
   region: null, craft: 'atom', map: 'valley', mode: 'free', paint: 0, unbreakable: false, replay: 10, acro: false, rate: 600, camTilt: 20, training: false, rules: true, factory: true, beginner: false, rth: 60, maxHeight: 120, maxDistance: 500,
   imperial: false, tips: true, wind: 3, stickMode: 2, sensitivity: 1, gimbalSpeed: 40, grid: false, sound: true, volume: 80, voice: false, real: true, drain: 1, sticks: touch, stickSize: 100, tilt: false, dead: 8, soft: 20, rumble: true, graphics: 'auto', fps: false, theme: 'auto', sideways: false,

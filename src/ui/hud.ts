@@ -11,7 +11,7 @@ import { buttonName } from '../pads';
 import { CRACKS } from './cracks';
 import { album } from '../album';
 import { sfx, startAudio } from '../audio';
-import { dist, distUnit, saveSettings, settings, speed, speedUnit } from '../store';
+import { dist, distUnit, saveSettings, settings, speed, speedUnit, touch } from '../store';
 import { h, icon, icons, local, row, segmented, slider } from './dom';
 import type { Flip } from '../sim/fpv';
 import type { MiniMap } from './minimap';
@@ -273,7 +273,8 @@ export class Hud {
   /** Things that change on a tap, not on every frame. */
   sync() {
     const s = settings;
-    this.feed.classList.toggle('sticks', s.sticks && this.input.source !== 'pad'); this.feed.style.setProperty('--ss', String(s.stickSize / 100)); this.slow = 1; this.feed.classList.toggle('fpv', this.game.isFpv); this.feed.classList.toggle('norules', !this.game.rulesOn); this.feed.classList.toggle('notrain', !this.game.training); this.$.grid.classList.toggle('on', s.grid);
+    // A laptop with a touch screen gets the sticks while it is touched, and loses them with the next key.
+    this.feed.classList.toggle('sticks', this.input.source !== 'pad' && (s.sticks || (!touch && this.input.source === 'touch'))); this.feed.style.setProperty('--ss', String(s.stickSize / 100)); this.slow = 1; this.feed.classList.toggle('fpv', this.game.isFpv); this.feed.classList.toggle('norules', !this.game.rulesOn); this.feed.classList.toggle('notrain', !this.game.training); this.$.grid.classList.toggle('on', s.grid);
     this.$.mapbox.dataset.state = this.mapState; this.$.mapmin.classList.toggle('on', this.mapState === 'min');
     this.$.mapbox.classList.toggle('att', this.showAtt); this.slow = 1;
   }
