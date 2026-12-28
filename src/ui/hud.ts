@@ -252,7 +252,7 @@ export class Hud {
     }
   }
   private snap() {
-    const g = this.game; void g.photo().then((b) => { if (b) void album.add('photo', b); });
+    const g = this.game; void g.photo().catch(() => null).then((b) => { if (b) void album.add('photo', b); else this.toast('The photo did not work'); });
     g.photographed(); sfx('shutter'); this.feed.classList.add('flash'); setTimeout(() => this.feed.classList.remove('flash'), 110);
   }
   private record() {
@@ -261,12 +261,12 @@ export class Hud {
       const type = ['video/mp4', 'video/webm;codecs=vp9', 'video/webm'].find((t) => MediaRecorder.isTypeSupported(t));
       const m = new MediaRecorder(this.game.canvas.captureStream(30), { mimeType: type, videoBitsPerSecond: 9e6 }), parts: Blob[] = [];
       m.ondataavailable = (e) => { if (e.data.size) parts.push(e.data); };
-      m.onstop = () => { if (parts.length) void album.add('video', new Blob(parts, { type: m.mimeType })); };
+      m.onstop = () => { if (parts.length) void album.add('video', new Blob(parts, { type: m.mimeType })); this.toast(parts.length ? 'Video saved to Album' : 'The video did not work'); };
       m.start(1000); this.rec = { m, at: performance.now() }; this.game.keepSize = true; sfx('film');
     } catch { this.toast('This browser cannot record video'); }
   }
   /** Ends a recording at the end of the crash scene, so the video shows all of it. */
-  stopRecording() { if (!this.rec) return; this.rec.m.stop(); this.rec = null; this.game.keepSize = false; sfx('cut'); this.toast('Video saved to Album'); }
+  stopRecording() { if (!this.rec) return; this.rec.m.stop(); this.rec = null; this.game.keepSize = false; sfx('cut'); }
   leave() { this.closeReplay(true); this.stopRecording(); this.coolT = 0; this.$.cool.classList.remove('on'); this.$.split.classList.remove('on'); this.timer = 0; this.close(); }
   begin() { this.leave(); this.lessonT = this.toastT = this.trickT = 0; this.$.trick.classList.remove('on'); this.manual = false; this.ev = 0; this.shown.clear(); this.expose(); this.sync(); }
 

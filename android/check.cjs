@@ -24,7 +24,7 @@ const ask = async (code) => { const r = await send('Runtime.evaluate', { express
 /** Waits until the code gives something true and returns it. */
 async function until(code, seconds) { let why = ''; for (const end = Date.now() + seconds * 1000; Date.now() < end; await wait(200)) { try { const v = await ask(code); if (v) return v; } catch (e) { why = e.message; await wait(500); } } throw new Error(`Waited ${seconds} s for: ${code} ${why}`); }
 
-const HOME = "document.querySelector('.home .flynow') && document.querySelector('#app').dataset.screen === 'home'", PANEL = "document.querySelector('.panel h2')?.textContent";
+const HOME = "document.querySelector('.home .flynow') && document.querySelector('#app').dataset.screen === 'home' && !document.querySelector('.loading')", PANEL = "document.querySelector('.panel h2')?.textContent";
 /** Height, speed, climb and distance as the screen shows them. */
 const NUMBERS = "[...document.querySelectorAll('.tele b')].map((b) => parseFloat(b.textContent))";
 /** A real tap on the screen, not a click made by the page. */

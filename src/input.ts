@@ -2,13 +2,15 @@ import type { Sticks } from './sim/atom';
 import type { Flip } from './sim/fpv';
 import { local } from './ui/dom';
 import { craftOf } from './sim/craft';
-import { settings } from './store';
+import { settings, touch as touchScreen } from './store';
 import { Pads, isOn } from './pads';
 import { Tilt } from './tilt';
 import type { Sfx } from './audio';
 import type { Way } from './ui/focus';
 
 const fpv = () => craftOf(settings.craft).kind === 'fpv';
+/** What a device has without any controller. */
+const REST = touchScreen ? 'touch' : 'keys';
 
 export type Action = 'takeoff' | 'rth' | 'view' | 'shutter' | 'V' | 'N' | 'S' | 'slower' | 'faster' | 'acro' | 'gimbal' | 'pause' | 'mapsize' | 'zoomin' | 'zoomout' | 'restart' | 'replay' | 'look' | 'arm' | 'disarm' | `flip-${Flip}`;
 /** What a controller does while a menu is open. */
@@ -38,7 +40,9 @@ export class Input {
   /** Both sticks as they are held, whichever mode is chosen. x right, y up. */
   held = zero();
   /** What you used last. */
-  source: 'keys' | 'touch' | 'pad' = 'keys'; onSource: () => void = () => {};
+  source: 'keys' | 'touch' | 'pad' = REST; onSource: () => void = () => {};
+  /** The controller you were using has disconnected. */
+  onGone: () => void = () => {};
   onAction: (a: Action) => void = () => {};
   /** keys: it came from the arrow keys. */
   onMenu: (m: Menu, keys?: boolean) => void = () => {};
@@ -91,7 +95,7 @@ export class Input {
 
   /** Reads the controllers. Runs once per frame, also while menus are open. */
   poll(dt: number) {
-    if (this.pads.poll()) this.use('pad'); const r = this.pads.active; if (!r) { this.down.clear(); return; }
+    if (this.pads.poll()) this.use('pad'); const r = this.pads.active; if (!r) { this.down.clear(); if (this.source === 'pad') { this.use(REST); this.onGone(); } return; }
     const radio = this.pads.kind === 'radio', map = PAD[fpv() ? 'fpv' : 'gps'], hit: number[] = [];
     if (!radio) for (let i = 0; i < 16; i++) { const on = (r.buttons[i] ?? 0) > 0.5; if (on === this.down.has(i)) continue; if (on) { this.down.add(i); hit.push(i); } else { this.down.delete(i); if (i === 0) this.onMenu('release'); } }
     const arm = isOn(this.pads.setup?.arm, r); if (arm !== this.armed) { this.armed = arm; if (this.on) this.onAction(arm ? 'arm' : 'disarm'); }

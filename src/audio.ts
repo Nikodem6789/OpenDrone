@@ -12,11 +12,13 @@ interface Engine { saw: OscillatorNode; low: OscillatorNode; tone: GainNode; air
 let rotors: Motor[] = [], body: BiquadFilterNode, drone: GainNode, bed: GainNode, wash: Hiss, rush: Hiss, breeze: Hiss, place: Hiss, scratch: Hiss, engines: Engine[] = [], nextCall = 0;
 
 const loop = (type: BiquadFilterType, freq: number, q: number, to: AudioNode): Hiss => { const s = ctx!.createBufferSource(), f = ctx!.createBiquadFilter(), g = ctx!.createGain(); s.buffer = hissing; s.loop = true; f.type = type; f.frequency.value = freq; f.Q.value = q; g.gain.value = 0; s.connect(f).connect(g).connect(to); s.start(0, Math.random() * 3); return { f, g }; };
+/** Phones silence a page during a call or while another app is in front, and do not always bring the sound back. The next touch or key does. */
+const wake = () => { if (ctx && ctx.state !== 'running' && ctx.state !== 'closed') void ctx.resume().catch(() => {}); };
 /** Browsers only allow sound after a tap or key press. */
 export function startAudio() {
-  if (ctx) { if (ctx.state === 'suspended') void ctx.resume(); return; }
+  if (ctx) { wake(); return; }
   try {
-    ctx = new AudioContext(); const c = ctx, squash = c.createDynamicsCompressor(); squash.threshold.value = -14; squash.ratio.value = 5; squash.attack.value = 0.004; squash.release.value = 0.18;
+    ctx = new AudioContext(); for (const n of ['pointerup', 'keydown']) addEventListener(n, wake, true); const c = ctx, squash = c.createDynamicsCompressor(); squash.threshold.value = -14; squash.ratio.value = 5; squash.attack.value = 0.004; squash.release.value = 0.18;
     out = c.createGain(); out.gain.value = 0; out.connect(squash).connect(c.destination);
     hissing = c.createBuffer(1, c.sampleRate * 4, c.sampleRate); const d = hissing.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
     // A propeller sounds like its blades passing by: one low note with many overtones. Four of them, never quite in tune, make the buzz.

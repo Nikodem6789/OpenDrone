@@ -171,6 +171,6 @@ export function endPanel(nav: Nav, end: End, g: Game, replay: () => void) {
     !!end.lesson && h('div.learn', null, h('b', null, end.kind === 'strikes' ? 'The rule' : 'Next time'), h('p', null, end.lesson)),
     end.strikes.length > 0 && h('div', null, h('h4', null, 'Your strikes'), h('ol.plain', null, end.strikes.map((s) => h('li', null, `${s.violation.title} (${s.reason})`)))), facts, bar], null);
 }
-export function pausePanel(nav: Nav, close: () => void, replay: () => void) {
-  panel('mid', 'Paused', [h('div.bar', null, h('button.primary', { onclick: () => closePanel() }, 'Keep flying'), h('button.wide', { onclick: () => { closePanel(true); replay(); } }, icon('replay'), 'Instant replay'), h('button.wide', { onclick: () => { closePanel(true); nav.restart(); } }, 'Restart'), h('button.wide', { onclick: () => { closePanel(true); nav.home(); } }, 'Home screen')), h('h3', null, 'Controls'), controls(nav.input, craftOf(settings.craft).kind === 'fpv')], close);
+export function pausePanel(nav: Nav, close: () => void, replay: () => void, why = '') {
+  panel('mid', 'Paused', [!!why && h('p', null, why), h('div.bar', null, h('button.primary', { onclick: () => closePanel() }, 'Keep flying'), h('button.wide', { onclick: () => { closePanel(true); replay(); } }, icon('replay'), 'Instant replay'), h('button.wide', { onclick: () => { closePanel(true); nav.restart(); } }, 'Restart'), h('button.wide', { onclick: () => { closePanel(true); nav.home(); } }, 'Home screen')), h('h3', null, 'Controls'), controls(nav.input, craftOf(settings.craft).kind === 'fpv')], close);
 }

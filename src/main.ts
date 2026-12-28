@@ -112,7 +112,8 @@ function start() {
   };
   input.onSource = () => { app.classList.toggle('pad', input.source === 'pad'); hud.sync(); };
   onSfx((n, k) => input.feel(n, k));
-  const away = () => { if (flying && !bench && !game.over && !game.replay && !S.isOpen()) { pause(); quiet(); S.pausePanel(nav, resume, replay); } };
+  const away = (why?: string) => { if (flying && !bench && !game.over && !game.replay && !S.isOpen()) { pause(); quiet(); S.pausePanel(nav, resume, replay, why); } };
+  input.onGone = () => away('Your controller has disconnected. Connect it again, or go on without it.');
   document.addEventListener('visibilitychange', () => { if (document.hidden) away(); });
   // Phones empty the graphics chip when they need its memory, mostly while another app is in front. The browser brings it back, usually within a second.
   let stuck = 0;
@@ -156,7 +157,7 @@ function start() {
       h('div.worlds', null, worldL, worlds)),
     h('nav.hbot', null, h('button', { onclick: () => { startAudio(); nav.workshop(); } }, icon('tool'), 'Workshop'), h('button', { onclick: () => S.academy(nav) }, icon('cap'), 'Academy'), h('button', { onclick: () => void S.albumPanel(() => {}) }, icon('album'), 'Album'), h('button', { onclick: () => S.mePanel() }, icon('person'), meL), h('button', { onclick: () => S.settingsPanel(nav, false, () => {}) }, icon('more'), 'Settings'),
       h('p.unofficial', null, 'Unofficial simulator. Not affiliated with Potensic or DJI.')));
-  app.replaceChildren(home, hud.el, panels);
+  app.replaceChildren(home, hud.el, panels, loading);
   app.dataset.screen = 'home'; label(); void album.list();
 
   const resize = () => { const w = hud.feed.clientWidth, t = hud.feed.clientHeight; game.resize(w, t); bench?.size(w, t, w < t * 1.05); };
@@ -175,13 +176,20 @@ function start() {
   /** The workshop leaves half of the screen free, so the drone keeps turning there. */
   const shop = () => !!panels.querySelector('.shop');
   const showHome = () => { stale = false; game.showHome(); resize(); };
+  /** The first picture takes the longest, because the graphics chip prepares everything for it. The loading screen stays until it is there. */
+  let fresh = true;
+  const reveal = () => {
+    fresh = false; const gl = game.renderer.getContext() as WebGL2RenderingContext, sent = S.isOpen() ? null : gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0), end = performance.now() + 8000; gl.flush();
+    const look = () => { if (gl.isContextLost()) return; if (sent && performance.now() < end && gl.getSyncParameter(sent, gl.SYNC_STATUS) !== gl.SIGNALED) { requestAnimationFrame(look); return; } gl.deleteSync(sent); loading.remove(); }; requestAnimationFrame(look);
+  };
   const loop = (t: number) => {
     const dt = Math.max(0, (t - last) / 1000); last = t; input.poll(Math.min(dt, 0.1));
     if (bench) bench.frame(Math.min(dt, 0.05));
     else if (flying) { game.frame(dt); hud.update(Math.min(dt, 0.1)); }
     // The home screen draws at half speed to save battery, and waits while a panel covers it.
     else if (stale && (!S.isOpen() || shop())) { if (game.needsLoad()) { stale = false; load(() => { if (!flying) showHome(); }); } else showHome(); }
-    else if ((!S.isOpen() || shop()) && !game.needsLoad() && (rest += dt) > 0.03) { game.home(Math.min(rest, 0.1), still.matches, tall ? 0 : shop() ? -0.5 : 0.42, shop()); rest = 0; }
+    else if ((!S.isOpen() || shop()) && !game.needsLoad() && (rest += dt) > 0.03) { game.home(Math.min(rest, 0.1), still.matches, tall ? 0 : shop() ? -0.5 : 0.42, shop()); rest = 0; if (fresh) reveal(); }
+    if (fresh && (flying || S.isOpen())) reveal();
     requestAnimationFrame(loop);
   };
   requestAnimationFrame(loop);
