@@ -122,7 +122,7 @@ export function settingsPanel(nav: Nav, inFlight: boolean, close: () => void, ta
 }
 export function academy(nav: Nav, id: RegionId = settings.region ?? 'us') {
   const r = region(id);
-  panel('large', 'Academy', [h('div.cols', null,
+  panel('large', 'Handbook', [h('div.cols', null,
     h('div', null, h('h3', null, 'Country rules'), segmented(REGIONS.map((q) => [q.id, q.code] as [RegionId, string]), () => id, (v) => academy(nav, v)), h('h4', null, r.name), rulesList(r), source(r)),
     h('div', null, h('h3', null, 'Camera drone basics'), h('ul.plain', null,
       ...['The Atom 2 flies at 6 m/s in Video Mode, 10 in Normal and 16 in Sport. The faster you go, the longer it takes to stop.', 'Let go of the sticks and the drone brakes and holds its position.', 'Return to home climbs to your return height, flies straight back and lands. It will not steer around obstacles.', 'With country rules on, the drone heads home by itself at 20% battery and lands wherever it is at 7%.', 'Watch the attitude indicator. Red means it is leaning hard, usually because of wind.'].map((t) => h('li', null, t))),

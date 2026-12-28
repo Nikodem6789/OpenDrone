@@ -123,7 +123,7 @@ export class Input {
     const want = [k('KeyD', 'KeyA'), k('KeyW', 'KeyS'), k('ArrowRight', 'ArrowLeft'), k('ArrowUp', 'ArrowDown')];
     want.forEach((w, i) => { const d = w - this.ramp[i], s = dt * (w ? 3.5 : 7); this.ramp[i] += Math.max(-s, Math.min(s, d)); });
     this.gimbal = k('KeyE', 'KeyQ');
-    const soft = fpv() && settings.acro ? 0.8 : 1, two = settings.stickMode === 2; // keys are all or nothing, so calm them in Acro
+    const soft = fpv() && plan.acro ? 0.8 : 1, two = settings.stickMode === 2; // keys are all or nothing, so calm them in Acro
     // A transmitter that lies on the desk with its throttle down must not pull the drone down while you fly with something else.
     const r = this.pads.active, axes = r && (this.source === 'pad' || !this.pads.setup) ? this.pads.sticks() : [0, 0, 0, 0]; if (r && this.pads.kind !== 'radio') this.gimbal += (r.buttons[7] ?? 0) - (r.buttons[6] ?? 0);
     if (settings.tilt && this.source === 'touch') { axes[2] += this.tilt.x; axes[two ? 3 : 1] += this.tilt.y; }

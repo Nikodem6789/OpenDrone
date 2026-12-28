@@ -20,6 +20,8 @@ import { Builder, KIND_NAMES, SIZE_NAMES } from '../sim/build';
 import type { GateKind } from '../sim/track';
 import { Job } from '../sim/jobs';
 import type { Mission } from '../sim/mission';
+import { School } from '../sim/school';
+import { pair } from './hands';
 import type { Flip } from '../sim/fpv';
 import type { MiniMap } from './minimap';
 
@@ -81,7 +83,7 @@ export class Hud {
       btn('params', 'Camera settings', () => this.camera()),
       btn('zoom', 'Zoom', () => this.setZoom(this.game.zoom >= this.maxZoom ? 1 : Math.floor(this.game.zoom) + 1)),
       r('flips', h('div.flips', { role: 'group', 'aria-label': 'Flips' }, ...(['front', 'left', 'right', 'back'] as const).map((k) => h('button.f-' + k, { 'aria-label': `${k} flip`, title: `${k} flip`, onpointerdown: (e: Event) => { e.preventDefault(); this.action(`flip-${k}`); }, onclick: (e: MouseEvent) => { if (!e.detail) this.action(`flip-${k}`); } }, icon('up'))), h('span', null, 'Flip'))),
-      r('cross', h('div.cross')), r('trick', h('div.trick', { role: 'status' })), r('split', h('div.split', { role: 'status' })), r('frames', h('div.frames', { 'aria-hidden': 'true' })), r('bigt', h('div.bigt', { role: 'status' })), r('coach', h('p.coach')), r('build', h('div.build')), r('board', h('ol.board', { 'aria-hidden': 'true' })), r('mark', h('div.mark', { 'aria-hidden': 'true' }, h('i'), h('span'))), r('spot', h('div.spot', { 'aria-hidden': 'true' }, h('i'), h('span'))),
+      r('cross', h('div.cross')), r('trick', h('div.trick', { role: 'status' })), r('split', h('div.split', { role: 'status' })), r('frames', h('div.frames', { 'aria-hidden': 'true' })), r('bigt', h('div.bigt', { role: 'status' })), r('coach', h('p.coach')), r('hands', h('div.hands', { 'aria-hidden': 'true' }, h('u', null, h('i.me'), h('i.you')), h('u', null, h('i.me'), h('i.you')))), r('build', h('div.build')), r('board', h('ol.board', { 'aria-hidden': 'true' })), r('mark', h('div.mark', { 'aria-hidden': 'true' }, h('i'), h('span'))), r('spot', h('div.spot', { 'aria-hidden': 'true' }, h('i'), h('span'))),
       btn('cool', 'Watch the replay', () => this.go.replay(), icon('replay'), 'Watch replay'), r('rbar', h('div.rbar')),
       r('turtle', h('div.lock.turtle', { role: 'status', hidden: true }, h('div.tortoise', { 'aria-hidden': 'true' }, icon('spin')), h('span', null, h('b', null, 'On its back'), r('turtleh', h('span'))))),
       r('launch', h('div.launch', null, r('tip', h('p.tip')), r('hint', h('p')),
@@ -265,6 +267,7 @@ export class Hud {
     if (a === 'V' || a === 'N' || a === 'S') g.setMode(a);
     if ((a === 'slower' || a === 'faster') && !g.isFpv) { const l = ['V', 'N', 'S'] as const, m = l[l.indexOf(g.atom.mode) + (a === 'faster' ? 1 : -1)]; if (m) g.setMode(m); }
     if (a === 'arm') g.arm(); if (a === 'disarm') g.disarm(); if ((a === 'zoomin' || a === 'zoomout') && !g.isFpv) this.setZoom(g.zoom * (a === 'zoomin' ? 1.25 : 0.8));
+    if (a === 'acro' && plan.event?.kind === 'lesson') { this.toast(plan.acro ? 'This lesson is flown in Acro' : 'This lesson is flown with help'); return; }
     if (a === 'acro' && g.isFpv) { g.setAcro(!settings.acro); saveSettings(); this.toast(settings.acro ? 'Acro: the drone will not level itself' : 'Assisted: the drone levels itself'); }
     if (a === 'gimbal' && !g.isFpv) g.atom.gimbal = g.atom.gimbal < -45 ? 0 : -90;
     if (a === 'mapsize') { this.mapState = this.mapState === 'big' ? 'small' : 'big'; this.sync(); }
@@ -295,7 +298,7 @@ export class Hud {
   sync() {
     const s = settings;
     // A laptop with a touch screen gets the sticks while it is touched, and loses them with the next key.
-    this.feed.classList.toggle('sticks', this.input.source !== 'pad' && (s.sticks || (!touch && this.input.source === 'touch'))); this.feed.style.setProperty('--ss', String(s.stickSize / 100)); this.slow = 1; this.feed.classList.toggle('fpv', this.game.isFpv); this.feed.classList.toggle('norules', !this.game.rulesOn); this.feed.classList.toggle('notrain', !this.game.training); this.feed.classList.toggle('event', !!this.game.mission); this.feed.classList.toggle('racing', this.game.mission instanceof Race); this.feed.classList.toggle('building', this.game.mission instanceof Builder); this.feed.classList.toggle('working', !!this.game.mission?.act); this.feed.classList.toggle('jobbing', this.game.mission instanceof Job); this.feed.classList.toggle('warm', !!this.game.mission?.thermal); this.tools(); this.$.grid.classList.toggle('on', s.grid);
+    this.feed.classList.toggle('sticks', this.input.source !== 'pad' && (s.sticks || (!touch && this.input.source === 'touch'))); this.feed.style.setProperty('--ss', String(s.stickSize / 100)); this.slow = 1; this.feed.classList.toggle('fpv', this.game.isFpv); this.feed.classList.toggle('norules', !this.game.rulesOn); this.feed.classList.toggle('notrain', !this.game.training); this.feed.classList.toggle('event', !!this.game.mission); this.feed.classList.toggle('racing', this.game.mission instanceof Race); this.feed.classList.toggle('building', this.game.mission instanceof Builder); this.feed.classList.toggle('working', !!this.game.mission?.act); this.feed.classList.toggle('jobbing', this.game.mission instanceof Job || this.game.mission instanceof School); this.feed.classList.toggle('learning', this.game.mission instanceof School); this.feed.classList.toggle('warm', !!this.game.mission?.thermal); this.tools(); this.$.grid.classList.toggle('on', s.grid);
     this.$.mapbox.dataset.state = this.mapState; this.$.mapmin.classList.toggle('on', this.mapState === 'min');
     this.$.mapbox.classList.toggle('att', this.showAtt); this.slow = 1;
   }
@@ -310,6 +313,11 @@ export class Hud {
     const g = this.game, e = this.$.spot, d = g.pos.distanceTo(g.eyes), on = g.seat === 'second' && !g.over && !g.dead && d > 22 && !g.lookDown; e.classList.toggle('on', on); if (!on) return;
     const v = g.pos.clone().project(g.camera); if (v.z > 1 || Math.abs(v.x) > 1 || Math.abs(v.y) > 1) { e.classList.remove('on'); return; }
     e.style.left = `${(v.x + 1) * 50}%`; e.style.top = `${(1 - v.y) * 50}%`; e.lastChild!.textContent = `${dist(d)} ${distUnit()}`;
+  }
+  /** The sticks of the teacher, and yours next to them. */
+  private sticks2() {
+    const M = this.game.mission, on = M instanceof School && !this.game.over && !this.game.replay; this.$.hands.hidden = !on; for (const e of [this.$.sl, this.$.sr]) e.classList.toggle('led', on && !!M.hands); if (!on) return; const t = M.hands ? pair(M.hands.sticks) : null, held = this.input.held, me = [held[0].x, held[0].y, held[1].x, held[1].y];
+    [this.$.hands.children[0], this.$.hands.children[1]].forEach((u, k) => { const [a, b] = u.children as unknown as HTMLElement[]; a.style.transform = `translate(${me[k * 2] * 26}px,${-me[k * 2 + 1] * 26}px)`; b.hidden = !t; if (t) { b.style.transform = `translate(${t[k * 2] * 26}px,${-t[k * 2 + 1] * 26}px)`; const s = [this.$.sl, this.$.sr][k]; s.style.setProperty('--tx', `${t[k * 2] * 60}%`); s.style.setProperty('--ty', `${-t[k * 2 + 1] * 60}%`); } });
   }
   /** Frames around the things a job is about. */
   private frame() {
@@ -335,7 +343,7 @@ export class Hud {
 
   update(dt: number) {
     const g = this.game, $ = this.$, set = (k: string, t: string) => { if ($[k].textContent !== t) $[k].textContent = t; };
-    this.point(); this.frame(); if (this.coolT > 0 && (this.coolT -= dt) <= 0) $.cool.classList.remove('on');
+    this.point(); this.frame(); this.sticks2(); if (this.coolT > 0 && (this.coolT -= dt) <= 0) $.cool.classList.remove('on');
     if (this.toastT > 0 && g.replay) { if ((this.toastT -= dt) <= 0) $.toast.classList.remove('on'); }
     if (g.replay) {
       const R = g.replay; if ($.rplay.dataset.k !== String(R.playing)) { $.rplay.dataset.k = String(R.playing); $.rplay.replaceChildren(icon(R.playing ? 'pause' : 'play')); }
@@ -354,7 +362,7 @@ export class Hud {
     const see = this.goggles; this.idle += dt; this.feed.classList.toggle('goggles', see); this.feed.classList.toggle('quiet', see && this.idle > 2.5 && this.input.source !== 'touch' && g.airborne && !this.pop); if (see) this.osd.draw(g, dt, this.feed.classList.contains('sticks'), '');
     this.slow += dt; if (this.slow < 0.08) return; this.slow = 0;
     const M = g.mission;
-    set('mode', g.isFpv ? (settings.acro ? 'Acro' : 'Assisted') : g.atom.craft.modes[g.atom.mode].name);
+    set('mode', g.isFpv ? (plan.acro ? 'Acro' : 'Assisted') : g.atom.craft.modes[g.atom.mode].name);
     const ph = g.isFpv ? (g.fpv.flying ? 'Flying' : g.armed ? 'Motors on' : 'Locked') : { ground: 'Locked', idle: 'Motors on', takeoff: 'Taking off', fly: 'Flying', landing: 'Landing', rth: 'Going home' }[g.atom.phase];
     set('phase', ph); set('homeL', !g.airborne ? (g.armed ? 'Take off' : 'Locked') : g.atom.phase === 'rth' || g.atom.phase === 'landing' ? 'Cancel' : 'Land'); $.homeb.classList.toggle('active', !g.isFpv && (g.atom.phase === 'rth' || g.atom.phase === 'landing'));
     set('gimV', `${Math.round(g.atom.gimbal)}°`); const S = g.senses; set('satV', g.isFpv ? '0' : String(S.sats)); $.sat.className = `sat ${g.airborne && S.gnss !== 'good' ? S.gnss : ''}`;
@@ -369,7 +377,7 @@ export class Hud {
     const n = g.referee.strikes.length;
     if ($.strikes.dataset.n !== String(n)) { $.strikes.dataset.n = String(n); $.strikes.setAttribute('aria-label', `${n} of ${MAX_STRIKES} strikes`); $.strikes.classList.toggle('bad', n > 0); set('strikeV', `${n}/${MAX_STRIKES}`); }
     set('train', `Training ${g.tasks.filter((t) => t.done).length}/${g.tasks.length}`);
-    set('score', `${g.tricks.score.toLocaleString()} pts${g.tricks.combo > 1 ? ` x${g.tricks.combo}` : ''}`); set('acroL', settings.acro ? 'Acro' : 'Assist');
+    set('score', `${g.tricks.score.toLocaleString()} pts${g.tricks.combo > 1 ? ` x${g.tricks.combo}` : ''}`); set('acroL', plan.acro ? 'Acro' : 'Assist');
     const run = g.run; $.run.hidden = !run && !M; if (M) set('run', M.line); if (run) set('run', run.mode === 'race' ? `Ring ${Math.min(run.next + 1, run.course.length)}/${run.course.length}   ${run.time.toFixed(1)} s` : run.mode === 'stars' ? `★ ${run.count}   ${Math.ceil(run.left)} s` : `${Math.ceil(run.left)} s left`); $.run.classList.toggle('hurry', !!run && run.mode !== 'race' && run.started && run.left < 10);
     $.cross.hidden = g.seat !== 'first' || !!g.over;
     const ready = !g.airborne && !g.over && !g.fallen && !M, back = g.fallen?.state === 'rest' && !g.over; $.turtle.hidden = !back; if (back) set('turtleh', this.input.source === 'keys' ? 'Press an arrow key to flip it back over' : 'Push the right stick to flip it back over'); $.launch.classList.toggle('on', ready); $.launch.classList.toggle('locked', !g.armed); this.feed.classList.toggle('locked', ready && !g.armed); $.mend.hidden = !ready || g.armed || plan.unbreakable || !needsRepair(g.damage, g.craft.guards); set('lockh', this.input.source === 'pad' || (settings.sticks && navigator.maxTouchPoints > 0) ? 'Hold both sticks down and inwards' : 'Hold S + D and ↓ + ← together');
@@ -380,7 +388,7 @@ export class Hud {
     if (w && !g.over) { alert = w.title; left = `Strike in ${Math.ceil(g.referee.remaining(w.id))}`; cls = 'red'; if (w.basis === 'advice') alert += ' (safety advice)'; }
     else if (a) { alert = a.text; cls = a.level === 3 ? 'red' : a.level === 2 ? 'amber' : 'blue'; if (rest) left = `+${rest}`; }
     else if (rest) { alert = ' '; left = String(rest); cls = 'amber mini'; }
-    else if (M) { const pad = this.input.source === 'pad'; $.coach.hidden = !(M.wait > 0 && !g.over); set('coach', M instanceof Builder ? '' : M instanceof Job ? (M.button ? (pad ? `X: ${M.button.toLowerCase()}` : settings.sticks ? `White button: ${M.button.toLowerCase()}` : `Space: ${M.button.toLowerCase()}${M.thermal ? '. L: thermal camera' : ''}`) : pad || settings.sticks ? 'Left stick: height and turn. Right stick: move.' : 'W A S D: height and turn. Arrows: move.') : pad ? 'Left stick: height and turn. Right stick: move. B: back to the last gate.' : settings.sticks ? 'Left: height and turn. Right: move.' : 'W A S D: height and turn. Arrows: move. R: back to the last gate.'); alert = g.over ? '' : M.wait > 0 ? M.brief : M.note ?? ''; cls = alert ? 'blue' : ''; }
+    else if (M) { const pad = this.input.source === 'pad'; const les = M instanceof School; $.coach.classList.toggle('loud', les); set('coach', les ? (M as Mission).note ?? '' : M instanceof Builder ? '' : M instanceof Job ? (M.button ? (pad ? `X: ${M.button.toLowerCase()}` : settings.sticks ? `White button: ${M.button.toLowerCase()}` : `Space: ${M.button.toLowerCase()}${M.thermal ? '. L: thermal camera' : ''}`) : pad || settings.sticks ? 'Left stick: height and turn. Right stick: move.' : 'W A S D: height and turn. Arrows: move.') : pad ? 'Left stick: height and turn. Right stick: move. B: back to the last gate.' : settings.sticks ? 'Left: height and turn. Right: move.' : 'W A S D: height and turn. Arrows: move. R: back to the last gate.'); $.coach.hidden = !$.coach.textContent || g.over !== null || !(M.wait > 0 || les); alert = g.over || les ? '' : M.wait > 0 ? M.brief : M.note ?? ''; cls = alert ? 'blue' : ''; }
     else if (!g.airborne && !g.over && g.flightTime === 0 && g.rulesOn) { alert = `${g.region.name} rules apply`; cls = 'blue'; }
     else if (!g.airborne && !g.over && g.flightTime === 0) { alert = run ? { race: 'Fly through every ring. The clock starts at the first one.', tricks: '90 seconds of tricks. The clock starts when you take off.', stars: 'Collect stars. Each one adds time.', free: '' }[run.mode] : 'No rules. Fly anywhere'; cls = 'blue'; }
     const key = alert + left; if ($.alert.dataset.k !== key) { $.alert.dataset.k = key; $.alert.className = `alert ${cls}`; $.alert.replaceChildren(...(alert ? [icon('alert'), ...(alert.trim() ? [h('span', null, alert)] : []), ...(left ? [h('b', null, left)] : [])] : [])); if (cls.endsWith('mini')) $.alert.setAttribute('aria-label', `${left} warnings`); else $.alert.removeAttribute('aria-label'); }

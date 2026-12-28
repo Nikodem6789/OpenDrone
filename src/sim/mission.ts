@@ -8,7 +8,7 @@ export interface Spawn { x: number; y: number; z: number; a: number; hover: bool
 /** What the drone is doing at this moment. */
 export interface Flying { pos: Vector3; vel: Vector3; q: Quaternion; yaw: number; flying: boolean; /** Height above the ground or water. */ agl: number; sticks: Sticks; /** Where its camera looks. */ look: Vector3 }
 /** Something the game should play or show right now. */
-export interface Cue { sound?: Sfx; k?: number; /** A short note at the bottom. */ say?: string; /** Large, in the middle of the screen. */ big?: string; /** Small text next to the middle, green when good. */ split?: string; good?: boolean }
+export interface Cue { sound?: Sfx; k?: number; /** A short note at the bottom. */ say?: string; /** Large, in the middle of the screen. */ big?: string; /** Small text next to the middle, green when good. */ split?: string; good?: boolean; /** Puts the drone back where it began. */ home?: boolean }
 export type Stars = 0 | 1 | 2 | 3;
 export interface Outcome {
   stars: Stars; title: string; text: string;
@@ -54,6 +54,14 @@ export interface Mission {
   readonly thermal?: boolean;
   /** Where you have to search. */
   readonly area?: { x: number; z: number; r: number };
+  /** Your drone waits in the air while something is shown. */
+  readonly held?: boolean;
+  /** Stick movements to follow. */
+  readonly hands?: { sticks: Sticks; say: string } | null;
+  /** The game has seen a trick. */
+  trick?(t: { name: string; combo: number }): void;
+  /** Rods to bump into. */
+  readonly solids?: { a: Mark['at']; b: Mark['at']; r: number; label: string }[];
   /** Something that hangs from the drone pulls at it, in m/s². */
   readonly pull?: Vector3;
 }

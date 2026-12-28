@@ -3,7 +3,7 @@ import { Game } from './game';
 import { Input } from './input';
 import { album } from './album';
 import { onSfx, quiet, sfx, startAudio } from './audio';
-import { saveSettings, settings, speed, speedUnit } from './store';
+import { saveSettings, settings, speed, speedUnit, stats } from './store';
 import { region } from './sim/rules';
 import { CRAFTS, craftOf, topSpeed } from './sim/craft';
 import { MAPS, mapDef } from './sim/maps';
@@ -24,7 +24,8 @@ import { careerPanel } from './ui/career';
 import { built, challenge as dare } from './ui/mytracks';
 import { Builder } from './sim/build';
 import { unpack } from './share';
-import { eventOf } from './sim/events';
+import { LESSONS, eventOf } from './sim/events';
+import { lessonPage } from './ui/school';
 import { starsTotal } from './career';
 
 const app = document.getElementById('app')!;
@@ -140,12 +141,12 @@ function start() {
     count.textContent = c.maker === 'FPV' ? 'FPV drone' : c.maker; name.textContent = c.name; facts.replaceChildren(fact(speed(topSpeed(c)).replace('.0', ''), speedUnit()), fact(String(c.minutes), 'min'), fact(c.grams.toLocaleString(), 'g'));
     modes.replaceChildren(...(Object.keys(MODE_INFO) as Mode[]).map((m) => h('button', { 'aria-pressed': String(settings.mode === m), title: MODE_INFO[m].text, onclick: () => pick(() => { settings.mode = m; if (m === 'tricks' && craftOf(settings.craft).kind !== 'fpv') settings.craft = 'fpv'; }) }, MODE_INFO[m].name)));
     worldL.textContent = mapDef(settings.map).name; worlds.replaceChildren(...MAPS.map((m) => h('button', { 'aria-pressed': String(settings.map === m.id), 'aria-label': m.name, title: m.name, onclick: () => pick(() => (settings.map = m.id)) }, h('img', { src: pictures[m.id], alt: '' }))));
-    const d = daily(); challenge.classList.toggle('done', d.done); challenge.replaceChildren(icon(d.done ? 'check' : d.mode === 'stars' ? 'star' : 'flag'), h('span', null, h('small', null, d.done ? 'Today\'s challenge done' : `Today's challenge, +${DAILY_XP} XP`), h('b', null, `${MODE_INFO[d.mode].name} in ${mapDef(d.map).name}`), h('small', null, `Win silver with the ${craftOf(d.craft).name}`)));
+    const d = daily(), fresh1 = !stats.flights && !starsTotal(); challenge.classList.toggle('done', d.done); challenge.dataset.first = fresh1 ? '1' : ''; if (fresh1) { challenge.replaceChildren(icon('cap'), h('span', null, h('small', null, 'New here?'), h('b', null, 'Learn to fly in two minutes'), h('small', null, 'Your first lesson, one stick at a time'))); return; } challenge.replaceChildren(icon(d.done ? 'check' : d.mode === 'stars' ? 'star' : 'flag'), h('span', null, h('small', null, d.done ? 'Today\'s challenge done' : `Today's challenge, +${DAILY_XP} XP`), h('b', null, `${MODE_INFO[d.mode].name} in ${mapDef(d.map).name}`), h('small', null, `Win silver with the ${craftOf(d.craft).name}`)));
   };
   /** A choice made on the home screen. Focus stays on the same button after the redraw. */
   const pick = (f: () => void) => { const e = document.activeElement, box = e?.parentElement, i = box ? [...box.children].indexOf(e!) : -1; f(); saveSettings(); nav.changed(); if (box?.isConnected) (box.children[i] as HTMLElement | undefined)?.focus({ preventScroll: true }); };
   const turn = (n: number) => pick(() => { const i = CRAFTS.findIndex((c) => c.id === settings.craft); settings.craft = CRAFTS[(i + n + CRAFTS.length) % CRAFTS.length].id; if (settings.mode === 'tricks' && craftOf(settings.craft).kind !== 'fpv') settings.mode = 'free'; });
-  challenge.onclick = () => { const d = daily(); Object.assign(settings, { mode: d.mode, map: d.map, craft: d.craft, unbreakable: false, factory: true }); saveSettings(); label(); startAudio(); nav.fly(); };
+  challenge.onclick = () => { if (challenge.dataset.first) { startAudio(); lessonPage(nav, LESSONS[0]); return; } const d = daily(); Object.assign(settings, { mode: d.mode, map: d.map, craft: d.craft, unbreakable: false, factory: true }); saveSettings(); label(); startAudio(); nav.fly(); };
   const careerL = h('span');
   const fly = () => { startAudio(); if (settings.rules && !settings.region && settings.mode === 'free') S.regionPicker(nav, () => nav.fly()); else nav.fly(); };
   const themeB = h('button.theme', { onclick: () => { settings.theme = isDark() ? 'light' : 'dark'; saveSettings(); theme(); } });
@@ -166,7 +167,7 @@ function start() {
         name, facts, modes,
         h('div.golaunch', null, h('button.flynow', { onclick: fly }, icon('up'), 'Fly'), h('button.setup.career1', { onclick: () => nav.career() }, icon('flag'), h('span', null, 'Career'), careerL), h('button.setup.presets', { 'aria-label': 'Flight setup', title: 'Flight setup', onclick: () => { startAudio(); S.preflight(nav); } }, icon('sliders'), h('span', null, 'Flight setup')))),
       h('div.worlds', null, worldL, worlds)),
-    h('nav.hbot', null, h('button', { onclick: () => { startAudio(); nav.workshop(); } }, icon('tool'), 'Workshop'), h('button', { onclick: () => S.academy(nav) }, icon('cap'), 'Academy'), h('button', { onclick: () => void S.albumPanel(() => {}) }, icon('album'), 'Album'), h('button', { onclick: () => S.mePanel() }, icon('person'), meL), h('button', { onclick: () => S.settingsPanel(nav, false, () => {}) }, icon('more'), 'Settings'),
+    h('nav.hbot', null, h('button', { onclick: () => { startAudio(); nav.workshop(); } }, icon('tool'), 'Workshop'), h('button', { onclick: () => S.academy(nav) }, icon('cap'), 'Handbook'), h('button', { onclick: () => void S.albumPanel(() => {}) }, icon('album'), 'Album'), h('button', { onclick: () => S.mePanel() }, icon('person'), meL), h('button', { onclick: () => S.settingsPanel(nav, false, () => {}) }, icon('more'), 'Settings'),
       h('p.unofficial', null, 'Unofficial simulator. Not affiliated with Potensic or DJI.')));
   app.replaceChildren(home, hud.el, panels, loading);
   app.dataset.screen = 'home'; label(); void album.list();

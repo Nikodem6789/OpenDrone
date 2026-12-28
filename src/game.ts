@@ -34,6 +34,7 @@ import { Race } from './sim/race';
 import { Builder } from './sim/build';
 import { Trace } from './share';
 import { makeJob } from './sim/jobs';
+import { makeLesson } from './sim/school';
 import type { World } from './sim/mission';
 import { flownOf, keepRun } from './tracks';
 import { pipes } from './sim/track';
@@ -178,7 +179,7 @@ export class Game {
     if (settings.region) this.region = region(settings.region);
     this.atom = new Atom(this.isFpv ? undefined : (this.craft as GpsCraft)); this.atom.mode = this.beginner ? 'V' : 'N'; this.atom.free = !this.rulesOn && !this.beginner;
     this.atom.home.set(0, L.terrain(0, 0), 0); this.atom.pos.copy(this.atom.home);
-    this.fpv = new Fpv(this.isFpv ? (this.craft as FpvCraft) : undefined); this.fpv.acro = settings.acro; this.fpv.stick = settings.rates; this.tricks = new TrickTracker(); this.inFrame = this.inTunnel = -1; this.close = 0; this.closeAt = -9; this.debris.forEach((d) => (d.mesh.visible = false)); this.fpv.reset(0, L.terrain(0, 0), 0);
+    this.fpv = new Fpv(this.isFpv ? (this.craft as FpvCraft) : undefined); this.fpv.acro = plan.acro; this.fpv.stick = settings.rates; this.tricks = new TrickTracker(); this.inFrame = this.inTunnel = -1; this.close = 0; this.closeAt = -9; this.debris.forEach((d) => (d.mesh.visible = false)); this.fpv.reset(0, L.terrain(0, 0), 0);
     this.referee = new Referee(); this.violations = []; this.over = null; this.wreck = 0; this.paused = false; this.armed = false; this.unlock = 0; this.fallen = null; this.jolt = 0; this.lookDown = false; this.glance.set(0, 0); this.dead = false; this.power = new PowerLog();
     this.zoom = 1; this.flightTime = 0; this.travelled = 0; this.gate = 0; this.lowWarned = 0; this.trickCount = 0; this.counted = false; this.spin = 0; this.acc = 0;
     this.seen.clear(); this.chase.set(0, L.terrain(0, 0) + 2.4, 6);
@@ -198,10 +199,10 @@ export class Game {
   /** Sets up an event: what stands there, who takes part, and where the drone starts. */
   private stage2(e: Event | null) {
     this.scenery?.dispose(); this.scenery = null; this.mission = null; this.lost = null; this.hold = 0; let from: { x: number; z: number } = HOME;
-    if (e) { this.mission = e.kind === 'job' ? makeJob(e.spec, this.world, e.map) : e.kind === 'build' ? new Builder(e.map, (p) => { const n = this.colliders.nearest([p.x, p.y, p.z]); return n ? n.d : 20; }, e.old) : new Race(e.track, this.craft as Quad, e.kind === 'race' ? e.field ?? fieldFor(e) : { pilots: [], marks: [], band: 0, seed: 1, ghosts: e.ghosts.map((g) => ({ name: g.name, color: g.color, way: new Trace(g.run) })) }); if (e.kind !== 'build' && e.kind !== 'job') from = { x: this.mission.start.x - Math.sin(this.mission.start.a) * 5 + Math.cos(this.mission.start.a) * 5.5, z: this.mission.start.z + Math.cos(this.mission.start.a) * 5 + Math.sin(this.mission.start.a) * 5.5 }; }
+    if (e) { this.mission = e.kind === 'lesson' ? makeLesson(e.spec, this.world) : e.kind === 'job' ? makeJob(e.spec, this.world, e.map) : e.kind === 'build' ? new Builder(e.map, (p) => { const n = this.colliders.nearest([p.x, p.y, p.z]); return n ? n.d : 20; }, e.old) : new Race(e.track, this.craft as Quad, e.kind === 'race' ? e.field ?? fieldFor(e) : { pilots: [], marks: [], band: 0, seed: 1, ghosts: e.ghosts.map((g) => ({ name: g.name, color: g.color, way: new Trace(g.run) })) }); if (e.kind === 'race' || e.kind === 'trial') from = { x: this.mission.start.x - Math.sin(this.mission.start.a) * 5 + Math.cos(this.mission.start.a) * 5.5, z: this.mission.start.z + Math.cos(this.mission.start.a) * 5 + Math.sin(this.mission.start.a) * 5.5 }; }
     // You stand next to the start with your controller.
     const dy = L.terrain(from.x, from.z) - L.terrain(HOME.x, HOME.z); Object.assign(L.PILOT, from); this.view.pilot.position.set(from.x - HOME.x, dy, from.z - HOME.z);
-    const M = this.mission; this.colliders.setExtra(M instanceof Race ? M.track.gates.flatMap((g) => pipes(g).map(({ a, b }) => ({ t: 'rod' as const, a: [a.x, a.y, a.z] as [number, number, number], b: [b.x, b.y, b.z] as [number, number, number], r: 0.09, label: g.kind === 'flag' ? 'a flag' : 'a gate' }))) : []);
+    const M = this.mission; this.colliders.setExtra(M instanceof Race ? M.track.gates.flatMap((g) => pipes(g).map(({ a, b }) => ({ t: 'rod' as const, a: [a.x, a.y, a.z] as [number, number, number], b: [b.x, b.y, b.z] as [number, number, number], r: 0.09, label: g.kind === 'flag' ? 'a flag' : 'a gate' }))) : (M?.solids ?? []).map((q) => ({ t: 'rod' as const, a: [q.a.x, q.a.y, q.a.z] as [number, number, number], b: [q.b.x, q.b.y, q.b.z] as [number, number, number], r: q.r, label: q.label })));
     if (!M) return; this.scenery = viewOf(M, this.detail, Math.max(0.5, this.craft.size), (o) => this.view.finish(o), e!); this.thermal = false; if (this.scenery) { this.view.finish(this.scenery.root); this.view.scene.add(this.scenery.root); } this.place(M.start); this.armed = true;
   }
   /** Puts the drone somewhere, standing or hovering, with everything else at rest. */
@@ -222,12 +223,12 @@ export class Game {
   private hot = false; get thermal() { return this.hot; } set thermal(v: boolean) { this.hot = v && !!this.mission?.thermal; this.scenery?.heat?.(this.hot); }
   /** The button that takes photos does the work in some events. True when it did. */
   act(): boolean { const M = this.mission; if (!M?.act || this.over || this.lost) return false; this.cue(M.act(this.flying())); this.wrap(); return true; }
-  private cue(l: Cue[]) { for (const c of l) { if (c.sound) sfx(c.sound, c.k); if (c.say) this.onToast(c.say); if (c.big || c.split) this.onCue(c); } }
+  private cue(l: Cue[]) { for (const c of l) { if (c.sound) sfx(c.sound, c.k); if (c.say) this.onToast(c.say); if (c.big || c.split) this.onCue(c); if (c.home && this.mission) this.place(this.mission.start); } }
   private flying(): Flying { const c = this.camera; return { pos: this.pos, vel: this.vel, q: this.isFpv ? this.fpv.q : this.turn(new T.Quaternion()), yaw: this.yaw, flying: this.airborne, agl: this.agl, sticks: this.sticks, look: c.getWorldDirection(new T.Vector3()) }; }
   /** One step of an event. */
   private play(from: T.Vector3) {
     const M = this.mission; if (!M || this.over) return; const was = M.wait; this.cue(M.step(from, this.flying(), STEP)); if (M.pull) this.vel.addScaledVector(M.pull, STEP * 0.6);
-    if (was > 0 && M.wait <= 0) { this.startFlight(); if (!this.isFpv) this.atom.takeoff(); else if (!(this.input.low && settings.acro)) this.fpv.launch(); }
+    if (was > 0 && M.wait <= 0) { this.startFlight(); if (!this.isFpv) this.atom.takeoff(); else if (!(this.input.low && plan.acro)) this.fpv.launch(); }
     this.wrap();
   }
   /** An event that is over gets written down and shown. */
@@ -303,9 +304,10 @@ export class Game {
     if (this.beginner && m !== 'V') { this.onToast('Beginner Mode only allows Video Mode'); return; }
     const why = this.atom.setMode(m); if (why) this.onToast(why); else sfx('mode');
   }
-  flip(k: Flip) { if (this.isFpv && !this.over && !this.dead && !this.paused && this.fpv.flip(k)) sfx('flip'); }
+  flip(k: Flip) { if (plan.event?.kind === 'lesson') { this.onToast('Here you fly it by hand'); return; } if (this.isFpv && !this.over && !this.dead && !this.paused && this.fpv.flip(k)) sfx('flip'); }
   private award(name: string) { this.gotTrick(this.tricks.award(name)); }
   private gotTrick(t: Trick) {
+    this.mission?.trick?.(t);
     stats.tricks++; stats.best = Math.max(stats.best, this.tricks.score); sfx('trick', t.combo); this.onTrick(t); this.earn(t.points / 20);
     if (t.points >= 200 && t.name !== 'Close call') this.onCool();
     if (++this.trickCount >= 3) this.finish('trick');
@@ -327,7 +329,7 @@ export class Game {
     if (this.close > 0 && (this.close -= dt) <= 0) this.award('Close call');
     else if (this.close <= 0 && this.flightTime - this.closeAt > 3 && this.vel.length() > 9) { const n = this.colliders.nearest([p.x, p.y, p.z]); if (n && n.d < 0.8) { this.close = 0.5; this.closeAt = this.flightTime; } }
   }
-  setAcro(v: boolean) { settings.acro = v; this.fpv.acro = v; }
+  setAcro(v: boolean) { settings.acro = v; this.fpv.acro = plan.acro; }
 
   photographed() {
     if (this.airborne) this.finish('photo'); const crane = L.CRANES[0]; if (!crane) return;
@@ -418,9 +420,10 @@ export class Game {
 
   private physics(dt: number) {
     if (this.mission && this.mission.wait > 0) return; if (this.mission && !this.isFpv && this.atom.phase === 'ground') this.atom.phase = 'idle';
+    if (this.mission?.held) { this.hold = 0.35; return; }
     if (this.lost) { const l = this.lost; if ((l.t -= dt) > 0) { if (this.pos.y > this.colliders.support(this.pos.x, this.pos.y, this.pos.z) + 0.1) this.drop(dt); return; } this.lost = null; this.jolt = 0; this.place(l.to); this.hold = 0.7; sfx('note'); return; }
     // Put back in the air, the drone waits a moment. With a real throttle it waits until that is up.
-    if (this.hold > 0) { this.hold -= dt; if (this.isFpv && this.input.low && settings.acro && this.fpv.wanted(this.sticks.throttle) < 7) this.hold = Math.max(this.hold, 0.05); return; }
+    if (this.hold > 0) { this.hold -= dt; if (this.isFpv && this.input.low && plan.acro && this.fpv.wanted(this.sticks.throttle) < 7) this.hold = Math.max(this.hold, 0.05); return; }
     const p = this.pos, t = this.time, from = p.clone(), planes = this.view.planes.list, S = this.senses;
     this.rough = Math.max(plan.mode === 'free' || !this.rulesOn ? wake(planes, p.x, p.y, p.z) : 0, this.cloudy * 0.4); blow(this.wind, this.gust, t, p, this.agl, plan.wind, this.rough); this.scrapes *= Math.exp(-dt * 14);
     const support = this.colliders.support(p.x, p.y, p.z), water = L.isWater(p.x, p.z), ground = water ? Math.max(support, L.WATER_Y) : support;

@@ -1,7 +1,7 @@
 // The career screens: what there is to win, the page before a race, and how it went.
 import { plan } from '../plan';
 import { bestIn, cupOpen, flown, starsOf, starsTotal } from '../career';
-import { CUPS, JOBS, type Cup, type Event, type JobEvent, type RaceEvent, type TrialEvent } from '../sim/events';
+import { CUPS, JOBS, type Cup, type Event, type JobEvent, type LessonEvent, type RaceEvent, type TrialEvent } from '../sim/events';
 import { craftOf, type Quad } from '../sim/craft';
 import { mapDef } from '../sim/maps';
 import { clock } from '../sim/mission';
@@ -17,6 +17,7 @@ import { h, icon, icons, row, segmented } from './dom';
 import { closePanel, panel, xpBar, type Nav } from './screens';
 import { myLane, share, trackPage, trial } from './mytracks';
 import { jobLane, jobPage, nextJob } from './jobs';
+import { lessonPage, nextLesson, schoolLane } from './school';
 
 const css = (c: number) => `#${c.toString(16).padStart(6, '0')}`;
 export const starRow = (n: number, cls = '') => h('span.stars' + cls, { role: 'img', 'aria-label': `${n} of 3 stars` }, [1, 2, 3].map((i) => h('i' + (i <= n ? '.on' : ''), { html: icons.star })));
@@ -42,14 +43,14 @@ function cupBox(nav: Nav, c: Cup, i: number) {
   return h('section.cup' + (open ? '' : '.shut'), null, h('div.cuph', null, h('div', null, h('h3', null, c.name), h('p', null, `${mapDef(c.map).name}. ${c.text}`)), open ? h('b.sum', null, h('i', { html: icons.star }), `${starsTotal(c.events)}/${c.events.length * 3}`) : h('b.sum', null, `Opens with ${need(left)} more`)),
     h('div.tracks', null, c.events.map((e) => h('button.track', { disabled: !open, onclick: () => briefing(nav, e) }, h('div.shape', { html: outline(e.track).svg }), h('span', null, h('b', null, e.name), starRow(starsOf(e.id))), h('small', null, flown(e.id) ? `Best ${clock(bestIn(e.id)!)}` : e.text)))));
 }
-export type Lane = 'races' | 'jobs' | 'own';
+export type Lane = 'races' | 'jobs' | 'school' | 'own';
 let lane: Lane = 'races';
 /** Everything you can win, with what is open and what is not. */
 export function careerPanel(nav: Nav, show: Lane = lane) {
-  lane = show; startAudio(); const n = starsTotal(), r = rank(n), next = nextUp(), job = nextJob();
+  lane = show; startAudio(); const n = starsTotal(), r = rank(n), next = nextUp(), job = nextJob(), les = nextLesson();
   panel('large.career', 'Career', [h('div.rank', null, h('div', null, h('b', null, r.name), h('span', null, r.next ? `${need(r.next[0] - n)} to ${r.next[1]}` : 'The highest title there is')), h('div.xpb', { 'aria-hidden': 'true' }, h('i', { style: `width:${r.next ? ((n - r.from) / (r.next[0] - r.from)) * 100 : 100}%` })), h('b.sum', null, h('i', { html: icons.star }), String(n))),
-    h('div.lanes', null, segmented([['races', 'Races'], ['jobs', 'Jobs'], ['own', 'My tracks']] as [Lane, string][], () => lane, (v) => careerPanel(nav, v))), ...(lane === 'own' ? myLane(nav) : lane === 'jobs' ? jobLane(nav) : CUPS.map((c, i) => cupBox(nav, c, i)))], () => nav.closed(),
-    lane === 'jobs' ? !!job && h('button.primary', { onclick: () => jobPage(nav, job) }, `${flown(job.id) ? 'Go on with' : 'Next'}: ${job.name}`, icon('flag')) : lane === 'races' && !!next && h('button.primary', { onclick: () => briefing(nav, next) }, `${flown(next.id) ? 'Go on with' : 'Next'}: ${next.name}`, icon('flag')));
+    h('div.lanes', null, segmented([['races', 'Races'], ['jobs', 'Jobs'], ['school', 'School'], ['own', 'My tracks']] as [Lane, string][], () => lane, (v) => careerPanel(nav, v))), ...(lane === 'own' ? myLane(nav) : lane === 'jobs' ? jobLane(nav) : lane === 'school' ? schoolLane(nav) : CUPS.map((c, i) => cupBox(nav, c, i)))], () => nav.closed(),
+    lane === 'school' ? !!les && h('button.primary', { onclick: () => lessonPage(nav, les) }, `${flown(les.id) ? 'Go on with' : 'Next'}: ${les.name}`, icon('cap')) : lane === 'jobs' ? !!job && h('button.primary', { onclick: () => jobPage(nav, job) }, `${flown(job.id) ? 'Go on with' : 'Next'}: ${job.name}`, icon('flag')) : lane === 'races' && !!next && h('button.primary', { onclick: () => briefing(nav, next) }, `${flown(next.id) ? 'Go on with' : 'Next'}: ${next.name}`, icon('flag')));
 }
 /** The next event worth flying: something new first, then whatever still has stars left. */
 export function nextUp(after?: Event): RaceEvent | null {
@@ -78,7 +79,7 @@ function opens(w: { stars: number; had: number }): Node[] {
 const mine = (e: RaceEvent | TrialEvent) => { const id = e.track.id, run = runOf(id, e.craft); return run && { craft: e.craft, id: trackOf(id) ? id : null, track: trackOf(id) ? null : e.track, run }; };
 /** How it went. */
 export function wonPanel(nav: Nav, end: End, replay: () => void) {
-  if (plan.event?.kind === 'job') { jobDone(nav, end, plan.event, replay); return; }
+  if (plan.event?.kind === 'job' || plan.event?.kind === 'lesson') { jobDone(nav, end, plan.event, replay); return; }
   const w = end.won!, e = plan.event as RaceEvent | TrialEvent, back = () => wonPanel(nav, end, replay), leave = (f: () => void) => () => { closePanel(true); f(); }, send = mine(e), race = e.kind === 'race', from = e.kind === 'trial' ? e.from : undefined, place = (w.table?.findIndex((q) => q.you) ?? 0) + 1, beat = from ? w.table!.findIndex((q) => q.name === from) + 1 > place : false;
   const next = nextUp(e), title = race ? w.title : from ? (beat ? `You beat ${from}!` : `${from} is still faster`) : w.isBest ? 'Your best time' : 'At the finish';
   const table = !!w.table && w.table.length > 1 && h('ol.table', null, w.table.map((q, i) => h('li' + (q.you ? '.you' : ''), null, h('em', null, String(i + 1)), h('i', { style: `background:${css(q.color)}` }), h('b', null, q.name), h('span', null, q.time)))), dare = send && h(race || (from && !beat) ? 'button.wide' : 'button.primary', { onclick: () => share(nav, send, back) }, icon('globe'), from && beat ? 'Send your time back' : 'Challenge a friend'), first = race && w.stars && next;
@@ -88,9 +89,9 @@ export function wonPanel(nav: Nav, end: End, replay: () => void) {
     h('div.bar', null, first ? h('button.primary', { onclick: leave(() => briefing(nav, next)) }, 'Next race', icon('flag')) : (race || (from && !beat)) && h('button.primary', { onclick: leave(nav.restart) }, 'Try again', icon('spin')), dare, (first || (!race && !(from && !beat))) && h('button.wide', { onclick: leave(nav.restart) }, icon('spin'), 'Again'), h('button.wide', { onclick: leave(replay) }, icon('replay'), 'Replay'), h('button.wide', { onclick: leave(() => { nav.home(); if (!race && isMine(e.id)) trackPage(nav, e.track, e.craft); else careerPanel(nav); }) }, race ? 'Career' : 'Leave'))], null);
 }
 /** How a job went. */
-function jobDone(nav: Nav, end: End, e: JobEvent, replay: () => void) {
-  const w = end.won!, next = w.stars ? nextJob(e.id) : null, leave = (f: () => void) => () => { closePanel(true); f(); };
+function jobDone(nav: Nav, end: End, e: JobEvent | LessonEvent, replay: () => void) {
+  const w = end.won!, les = e.kind === 'lesson', next = !w.stars ? null : les ? nextLesson(e.id) : nextJob(e.id), open = (q: JobEvent | LessonEvent) => (q.kind === 'lesson' ? lessonPage(nav, q) : jobPage(nav, q)), leave = (f: () => void) => () => { closePanel(true); f(); };
   panel(w.stars ? 'mid.done1' : 'mid.done1.over', w.title, [h('div.done2', null, starRow(w.stars, '.pop3'), h('div', null, w.stars > 0 && h('b', null, w.show(w.value)), w.isBest ? h('span.new', null, 'New best') : w.best !== null && w.stars > 0 && h('span', null, `Best ${w.show(w.best)}`))), h('p', null, `${w.text}.`), ...opens(w),
     h('p.fine0', null, `+${w.xp} XP${w.stars > w.had && w.had ? `, ${need(w.stars - w.had)} more than before` : ''}`), xpBar(),
-    h('div.bar', null, next ? h('button.primary', { onclick: leave(() => jobPage(nav, next)) }, 'Next job', icon('flag')) : h('button.primary', { onclick: leave(nav.restart) }, w.stars ? 'Again' : 'Try again', icon('spin')), next && h('button.wide', { onclick: leave(nav.restart) }, icon('spin'), 'Again'), h('button.wide', { onclick: leave(replay) }, icon('replay'), 'Replay'), h('button.wide', { onclick: leave(() => { nav.home(); careerPanel(nav, 'jobs'); }) }, 'Career'))], null);
+    h('div.bar', null, next ? h('button.primary', { onclick: leave(() => open(next)) }, les ? 'Next lesson' : 'Next job', icon(les ? 'cap' : 'flag')) : h('button.primary', { onclick: leave(nav.restart) }, w.stars ? 'Again' : 'Try again', icon('spin')), next && h('button.wide', { onclick: leave(nav.restart) }, icon('spin'), 'Again'), h('button.wide', { onclick: leave(replay) }, icon('replay'), 'Replay'), h('button.wide', { onclick: leave(() => { nav.home(); careerPanel(nav, les ? 'school' : 'jobs'); }) }, 'Career'))], null);
 }
