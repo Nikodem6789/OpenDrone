@@ -37,7 +37,7 @@ export class Hud {
     const r = (k: string, e: HTMLElement) => (this.$[k] = e);
     const btn = (k: string, label: string, on: (e: Event) => void, ...kids: (Node | string)[]) => r(k, h('button.' + k, { 'aria-label': label, title: label, onclick: (e: Event) => { e.stopPropagation(); on(e); } }, ...kids));
     const mapC = h<'canvas'>('canvas.mapc'), attC = h<'canvas'>('canvas.attc'); this.$.mapC = mapC; this.$.attC = attC;
-    this.feed = h('div.feed', null, game.canvas, r('grid', h('div.grid')), r('lens', h('div.lens', { 'aria-hidden': 'true', html: CRACKS })), r('static', h('canvas.static', { width: 128, height: 72, 'aria-hidden': 'true' })), r('noise', h('div.noise')), h('div.gone', { role: 'alert' }, h('b', null, 'Battery empty'), h('span', null, 'The motors have stopped')),
+    this.feed = h('div.feed', null, game.canvas, r('grid', h('div.grid')), r('lens', h('div.lens', { 'aria-hidden': 'true', html: CRACKS })), r('static', h('canvas.static', { width: 320, height: 180, 'aria-hidden': 'true' })), r('noise', h('div.noise')), h('div.gone', { role: 'alert' }, h('b', null, 'Battery empty'), h('span', null, 'The motors have stopped')),
       h('div.top', null,
         btn('back', 'Back', () => this.go.back(), icon('back')),
         btn('status', 'Flight mode and quick settings', () => this.quick(), r('mode', h('b')), r('phase', h('span'))),
@@ -131,10 +131,18 @@ export class Hud {
     const item = (level: number, title: string, text: string) => h('div.warn.w' + level, null, h('i'), h('div', null, h('b', null, title), h('p', null, text)));
     box.replaceChildren(...g.violations.map((v) => item(3, v.title, v.text)), ...g.senses.alerts.map((a) => item(a.level, a.text, a.tip))); if (!box.firstChild) box.append(h('p', null, 'Nothing to worry about right now.'));
   }
-  /** Static on the goggles when the link gets weak. */
+  /** A weak link. Analog FPV video fills with snow and torn lines, a digital picture loses blocks. */
   private snow(dt: number, q: number) {
-    const c = this.$.static as HTMLCanvasElement, on = this.game.isFpv && q < 0.98; c.classList.toggle('on', on); if (!on || (this.fuzz -= dt) > 0) return; this.fuzz = 0.045;
-    const x = c.getContext('2d')!, d = x.createImageData(128, 72), bad = 1 - q; let tear = 0; for (let j = 0; j < 72; j++) { if (Math.random() < 0.09) tear = Math.random() < bad ? 0.55 + Math.random() * 0.45 : 0; const a = Math.min(1, bad * bad * 0.9 + tear * bad); for (let i = 0; i < 128; i++) { const o = (j * 128 + i) * 4, v = Math.random() * 235; d.data[o] = d.data[o + 1] = d.data[o + 2] = v; d.data[o + 3] = 255 * a * (0.55 + Math.random() * 0.45); } } x.putImageData(d, 0, 0);
+    const c = this.$.static as HTMLCanvasElement, bad = 1 - q, analog = this.game.analog, on = analog ? q < 0.98 : q < 0.72 && q > 0; c.classList.toggle('on', on); if (!on || (this.fuzz -= dt) > 0) return; const x = c.getContext('2d')!, W = c.width, H = c.height;
+    if (!analog) { // Lost blocks show an older or a neighbouring piece of the picture.
+      if (!this.game.fresh) return; this.fuzz = 0.1 + Math.random() * 0.14; x.clearRect(0, 0, W, H); const v = this.game.canvas, k = v.width / W, m = v.height / H;
+      for (let n = Math.round((0.3 + Math.random()) * bad * bad * 34); n > 0; n--) { const w = 16 * (1 + Math.floor(Math.random() ** 2 * 7)), sx = Math.floor(Math.random() * 20) * 16, sy = Math.floor(Math.random() * 11) * 16, dx = sx + 16 * Math.round(Math.random() * 4 - 2), dy = sy + 16 * Math.round(Math.random() * 1.6 - 0.8); if (Math.random() < 0.3) x.drawImage(v, sx * k, sy * m, 5 * k, 5 * m, dx, dy, w, 16); else x.drawImage(v, sx * k, sy * m, w * k, 16 * m, dx, dy, w, 16); } return;
+    }
+    this.fuzz = 0.04; const d = x.createImageData(W, H), roll = (this.game.time * 0.37) % 1; let tear = 0, left = 0;
+    for (let j = 0; j < H; j++) {
+      if (left-- <= 0) { left = 1 + Math.random() * 9; tear = Math.random() < bad * 0.4 ? Math.random() * bad : 0; } const bar = Math.max(0, 1 - Math.abs(((j / H - roll + 1.5) % 1) - 0.5) * 9) * bad * 0.25, a = Math.min(1, bad * bad * 0.62 + tear * 0.8 + bar); let v = 0, run = 0, o = j * W * 4;
+      for (let i = 0; i < W; i++, o += 4) { if (run-- <= 0) { run = Math.random() * 3; v = Math.random() < bad * 0.05 ? 255 : Math.random() * 200; } d.data[o] = d.data[o + 1] = d.data[o + 2] = v; d.data[o + 3] = 255 * a * (0.35 + Math.random() * 0.65); }
+    } x.putImageData(d, 0, 0);
   }
 
   close() { this.pop?.remove(); this.pop = null; this.popKey = ''; }
@@ -308,7 +316,7 @@ export class Hud {
     if (this.trickT > 0 && (this.trickT -= dt) <= 0) $.trick.classList.remove('on');
     if (this.timer && !g.paused && (this.timer += dt) > 5) { this.timer = 0.001; this.snap(); }
     this.feed.classList.toggle('dead', g.dead && !g.over);
-    $.noise.classList.toggle('on', g.crashed && !g.falling); const q = g.picture; this.snow(dt, q); this.feed.classList.toggle('lost', q <= 0 && !g.isFpv);
+    $.noise.classList.toggle('on', g.crashed && !g.falling); const q = g.picture; this.snow(dt, q); this.feed.classList.toggle('lost', q <= 0 && !g.analog);
     const dirt = g.seat === 'first' && !g.over && !g.dead ? g.hurt.lens : 0; $.lens.style.opacity = dirt > 0.3 ? String(Math.min(1, dirt * 1.1)) : '0';
     ($.tilt.firstChild as HTMLElement).style.top = `${((20 - g.atom.gimbal) / 110) * 100}%`;
 

@@ -511,14 +511,18 @@ export class Game {
     this.between(); this.pose(dt); this.showGhost(); this.film(); this.view.update(this.time, dt, this.at, this.camera.position, this.wind, this.run); this.spot();
     if (this.running && !this.paused && (!this.over || this.wreck > 0)) this.tape.add(this.time, (r) => this.keep(r));
     this.listen(on || (this.running && !this.paused && this.wreck > 0));
-    if (!this.stall(dt)) this.render(); this.adapt(real);
+    this.fresh = !this.stall(dt); if (this.fresh) this.render(); this.adapt(real);
   }
   /** How well the drone's picture arrives, while you look through its camera: 1 is clear, 0 is gone. */
   get picture() { const S = this.senses; return !S.real || this.over || this.dead || this.replay || this.seat !== 'first' || !this.airborne ? 1 : S.lost ? 0 : Math.max(0.05, Math.min(1, (S.signal - 0.09) / 0.25)); }
-  /** A digital picture stutters on a weak link and freezes when it is gone. FPV goggles show static instead. */
+  /** Its video link is analog, as on most drones that people build themselves. */
+  get analog() { return this.isFpv && this.craft.maker !== 'DJI'; }
+  /** A digital picture stutters on a weak link and freezes when it is gone. Analog video shows static instead. */
   private wait = 0;
+  /** The picture was drawn in this frame. */
+  fresh = true;
   private stall(dt: number) {
-    const q = this.picture; if (q >= 1 || this.isFpv) { this.wait = 0; return false; } if (q <= 0) return true;
+    const q = this.picture; if (q >= 1 || this.analog) { this.wait = 0; return false; } if (q <= 0) return true;
     if ((this.wait -= dt) > 0) return true; this.wait = (1 - q) * (0.04 + Math.random() * 0.24); return false;
   }
   /** Everything you hear all the time: motors, wind, the place and the planes. */
