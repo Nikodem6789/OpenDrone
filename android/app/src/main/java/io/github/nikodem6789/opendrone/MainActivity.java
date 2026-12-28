@@ -11,6 +11,8 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
+import android.view.KeyEvent;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
@@ -36,6 +38,7 @@ public class MainActivity extends Activity {
     private final Handler main = new Handler(Looper.getMainLooper());
     private OfflineCopy copy;
     private WebView web;
+    private Pads pads;
     private volatile boolean offline;
     private final Runnable giveUp = () -> started(ok -> { if (!ok) playOffline("The website is not answering. Playing the saved copy"); });
 
@@ -44,6 +47,7 @@ public class MainActivity extends Activity {
         super.onCreate(state);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         copy = new OfflineCopy(this);
+        pads = new Pads(this);
         web = buildWebView();
         setContentView(web);
         hideBars();
@@ -69,6 +73,7 @@ public class MainActivity extends Activity {
         s.setAllowContentAccess(false);
         s.setTextZoom(100);
         s.setUserAgentString(s.getUserAgentString() + " OpenDroneApp/1");
+        w.addJavascriptInterface(pads, "AndroidPads");
         w.addJavascriptInterface(new Saver(this, t -> main.post(() -> toast(t))), "AndroidSaver");
         w.setDownloadListener((url, agent, disposition, type, length) -> { if (url.startsWith("blob:" + "https://nikodem6789.github.io/")) web.evaluateJavascript(Saver.script(url), null); });
         w.setWebViewClient(new Client());
@@ -148,6 +153,19 @@ public class MainActivity extends Activity {
         web.evaluateJavascript("!!document.querySelector('.home')", v -> a.is("true".equals(v)));
     }
 
+    /** Sticks, triggers and switches go to the game, not to the buttons on the page. */
+    @Override
+    public boolean dispatchGenericMotionEvent(MotionEvent e) {
+        return pads.moved(e) || super.dispatchGenericMotionEvent(e);
+    }
+
+    /** Without this, Android treats the B button as Back and closes the app. */
+    @SuppressLint("RestrictedApi")
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent e) {
+        return pads.pressed(e) || super.dispatchKeyEvent(e);
+    }
+
     /** Back works like Escape in the game, and closes the app from the home screen. */
     @Override
     public void onBackPressed() {
@@ -182,6 +200,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onPause() {
         super.onPause();
+        pads.release();
         web.onPause();
     }
 
@@ -194,6 +213,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         main.removeCallbacksAndMessages(null);
+        pads.close();
         web.destroy();
         super.onDestroy();
     }

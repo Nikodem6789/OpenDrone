@@ -79,7 +79,7 @@ export interface AndroidPad { id: string; axes: Record<string, number>; keys: nu
 const ORDER = [0, 1, 11, 12, 13, 14, 19, 20, 21, 22, 23, 15, 16, 17, 18, 32, 33, 34, 35, 36, 37, 38, 39];
 export function fromAndroid(d: AndroidPad): Raw {
   const a = (k: number) => d.axes[k] ?? 0, K = (c: number, more = false) => (d.keys.includes(c) || more ? 1 : 0);
-  if (d.pad && kindOf(d.id, true) !== 'radio' && '11' in d.axes && '14' in d.axes) return { id: d.id, standard: true, axes: [a(0), a(1), a(11), a(14)], buttons: [K(96), K(97), K(99), K(100), K(102), K(103), Math.max(K(104), a(17), a(23)), Math.max(K(105), a(18), a(22)), K(109), K(108), K(106), K(107), K(19, a(16) < -0.5), K(20, a(16) > 0.5), K(21, a(15) < -0.5), K(22, a(15) > 0.5)] };
+  if (d.pad && kindOf(d.id, true) !== 'radio' && '11' in d.axes && '14' in d.axes) return { id: d.id, standard: true, axes: [a(0), a(1), a(11), a(14)], buttons: [K(96), K(97), K(99), K(100), K(102), K(103), Math.max(K(104), a(17), a(23)), Math.max(K(105), a(18), a(22)), K(109, d.keys.includes(4)), K(108), K(106), K(107), K(19, a(16) < -0.5), K(20, a(16) > 0.5), K(21, a(15) < -0.5), K(22, a(15) > 0.5)] };
   return { id: d.id, standard: false, axes: ORDER.filter((k) => k in d.axes).map(a), buttons: [...Array.from({ length: 16 }, (_, i) => 188 + i), ...Array.from({ length: 15 }, (_, i) => 96 + i)].map((c) => K(c)) };
 }
 interface Bridge { read(): string; shake(strong: number, ms: number): void }
@@ -106,7 +106,7 @@ export class Pads {
   }
   get kind(): PadKind | null { return this.active && kindOf(this.active.id, this.active.standard); }
   /** null for a standard pad, which needs no setup. */
-  get setup(): Setup | null { const r = this.active; return !r || r.standard ? null : (this.setups[r.id] ?? (this.kind === 'radio' ? radioSetup() : plainSetup())); }
+  get setup(): Setup | null { const r = this.active; return !r || r.standard ? null : (this.setups[r.id] ?? (r === this.extra ? { ...radioSetup(), low: false } : this.kind === 'radio' ? radioSetup() : plainSetup())); }
   get known() { return !!this.active && !!this.setups[this.active.id]; }
   learn(s: Setup | null) { if (!this.active) return; if (s) this.setups[this.active.id] = s; else delete this.setups[this.active.id]; save('opendrone.pads', this.setups); }
   /** Left x and y, right x and y, with right and up positive. */

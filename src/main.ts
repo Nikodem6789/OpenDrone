@@ -129,7 +129,8 @@ function start() {
   theme(); onDeviceTheme(theme);
   const fullB = h('button.fullb', { onclick: () => fullscreen() });
   const fullLabel = () => { const on = !!document.fullscreenElement; fullB.replaceChildren(icon(on ? 'unfull' : 'full'), on ? 'Exit full screen' : 'Full screen'); fullB.setAttribute('aria-label', on ? 'Exit full screen' : 'Full screen'); hud.full(on); };
-  document.addEventListener('fullscreenchange', () => { leftFull = !document.fullscreenElement; fullLabel(); }); fullLabel();
+  // In full screen, Escape should pause the game. Without the lock it would close full screen instead; holding it still does.
+  document.addEventListener('fullscreenchange', () => { leftFull = !document.fullscreenElement; fullLabel(); if (!leftFull) void (navigator as unknown as { keyboard?: { lock?(k: string[]): Promise<void> } }).keyboard?.lock?.(['Escape']).catch(() => {}); }); fullLabel();
   // Already opened from the Home Screen or in the Android app: there is nothing left to hide.
   if (matchMedia('(display-mode: standalone)').matches || (navigator as { standalone?: boolean }).standalone || navigator.userAgent.includes('OpenDroneApp')) app.classList.add('installed');
   const home = h('main.home', null,

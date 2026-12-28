@@ -6,6 +6,8 @@ A drone flight simulator that runs in your browser. Fly eight drones over five m
 
 Unofficial. Not made or approved by Potensic or DJI.
 
+**Play it:** [in the browser](https://nikodem6789.github.io/OpenDrone/), as a [Windows program](windows/README.md) or as an [Android app](android/README.md).
+
 ## Run it
 
 ```
@@ -28,6 +30,12 @@ npm run build:single   # one HTML file in dist-single/ that opens offline
 - **Daily challenge and levels:** a new challenge every day. Flying and medals earn XP, and levels unlock paint.
 - **No rules or country rules:** fly anywhere, or pick the United States, United Kingdom, European Union, Canada, Australia or Japan. The height limit, no-fly zones, and distances from people and buildings all change.
 - **Instant replay:** watch the last 3 to 60 seconds at any time, also after a crash. Choose the camera and speed, and save it as a video without playing it again.
+- **Workshop:** change motors, propellers and battery, add propeller guards, and tune speed, climb, acceleration, turning and flight time. Every part has a price in weight or flight time. A tuned drone wins no medals, so games use the factory setup unless you say otherwise.
+- **Propeller guards:** they take a knock against a wall up to about 5 m/s, wear down, and break when you hit something harder. Without them the blades hit first.
+- **Damage and repairs:** a crash breaks the parts that were hit, and you feel it in the air: vibration, drifting, less power, a cracked lens. After a crash in free flight you can fix the drone on the workbench: find the damage, bend arms straight, solder motors, screw on propellers, clean the camera, set the compass and test the motors.
+- **Sensors and warnings:** satellites, radio signal, wind, light and obstacles are worked out from where the drone really is. Towers and canyon walls hide satellites and block the signal, so you get warnings like "Low GNSS: fly with caution", and the drone really drifts, loses its picture or flies home.
+- **Sky:** clouds are solid things you can fly into, and their shadows move over the ground. Planes cross the sky, and in Training Valley some of them land at the airport and take off again. Stay out of their way.
+- **Graphics:** the game looks at your device and picks one of four levels. While you fly it watches the frame rate and adjusts the picture. You can also choose a level yourself.
 - **Unbreakable:** bounce off things instead of crashing. No medals while it is on.
 - **Battery drain:** a slider from off to 10 times real speed.
 - **Optional training:** off by default. Turn it on before a flight for tasks and tips about obstacles.
@@ -47,25 +55,32 @@ npm run build:single   # one HTML file in dist-single/ that opens offline
 
 ## Controls
 
-| Action | Keyboard | Gamepad |
+| Action | Keyboard | Xbox controller |
 |---|---|---|
 | Up, down, turn | W S A D | Left stick |
 | Forward, back, sideways | Arrow keys | Right stick |
 | Unlock the motors | Hold S, D, Down and Left | Both sticks down and inwards |
-| Take off or land | T | Bottom button |
-| Return to home | H | Right button |
+| Take off or land | T | A |
+| Return to home | H | B |
 | Camera down or up | Q E | Triggers |
-| Slow, Normal, Sport | 1 2 3 | |
-| First, second or third person | V | Top button |
+| Slow, Normal, Sport | 1 2 3 | LB, RB |
+| First, second or third person | V | Y |
 | Look at the controller | L | Press the left stick |
+| Camera ahead or down | C | Press the right stick |
 | Flip or roll (FPV) | Shift + arrow key | D-pad |
-| Assisted or Acro (FPV) | F | |
-| Instant replay | P | |
-| Restart | R | |
-| Photo or record | Space | Left button |
-| Pause | Esc | Start |
+| Assisted or Acro (FPV) | F | LB |
+| Instant replay | P | D-pad left, RB with FPV |
+| Restart | R | D-pad right, B with FPV |
+| Zoom | | D-pad up and down |
+| Photo or record | Space | X |
+| Map size | M | View |
+| Pause | Esc | Menu |
 
-Touch screens get two on-screen sticks, a Take off button, and flip buttons for the FPV drone.
+- **Console controllers:** Xbox, PlayStation and Switch, by cable or Bluetooth. They also work in every menu and on the workbench, and they shake when you hit something. Settings, Control lists the buttons with their own names.
+- **RC transmitters:** radios with EdgeTX or OpenTX over USB (choose USB Joystick), and other radios that act as a joystick. The setup under Settings, Control learns the channels, reversed or not, and a switch to unlock the motors.
+- **DJI remotes with a cable**, such as the RC-N1: in Chrome, Edge and the Windows program, under Settings, Control. Written from public descriptions of how they talk and not yet tried on a real one. Potensic remotes cannot be connected, because nobody has published how they talk.
+- **Touch screens:** two on-screen sticks, 80 to 120 percent in size, a Take off button, and flip buttons for FPV drones.
+- **Tilt:** steer by tilting the phone. Switch it on under Settings, Control.
 
 The full screen button is on the home screen and at the left of the flight screen. iPhones do not allow it on web pages; there, open the page in Safari and choose Share, then Add to Home Screen.
 

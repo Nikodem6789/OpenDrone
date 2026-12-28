@@ -1,0 +1,46 @@
+name: Windows app
+# Builds the installer, installs it on a real Windows computer and lets the game fly by itself for a few seconds.
+on:
+  push:
+    paths: ['windows/**', '.github/workflows/windows.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm run build:single
+      - run: Copy-Item dist-single/index.html windows/offline.html
+      - run: npm ci
+        working-directory: windows
+      - run: npm run build
+        working-directory: windows
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OpenDrone for Windows
+          path: windows/dist/*.exe
+      - name: Install it
+        run: |
+          Start-Process (Get-Item windows/dist/*.exe).FullName -ArgumentList '/S' -Wait
+          Get-ChildItem "$env:LOCALAPPDATA/Programs" -Recurse -Filter OpenDrone.exe | Select-Object FullName, Length
+      - name: Fly it
+        run: |
+          $exe = (Get-ChildItem "$env:LOCALAPPDATA/Programs" -Recurse -Filter OpenDrone.exe)[0].FullName
+          foreach ($how in 'offline', 'online') {
+            $run = Start-Process $exe -ArgumentList $(if ($how -eq 'offline') { '--offline' } else { '--from-website' }), "--check=$pwd/check/$how" -PassThru
+            if (-not $run.WaitForExit(240000)) { $run.Kill(); throw "$how did not finish" }
+            Get-Content "check/$how/check.json"
+            if ($how -eq 'offline' -and $run.ExitCode -ne 0) { throw 'The game did not fly' }
+          }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: check
+          path: check

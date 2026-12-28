@@ -1,0 +1,59 @@
+{
+  "name": "opendrone",
+  "productName": "OpenDrone",
+  "version": "2.0.0",
+  "description": "Drone flight simulator with real country rules",
+  "author": "Nikodem6789",
+  "homepage": "https://github.com/Nikodem6789/OpenDrone",
+  "private": true,
+  "main": "main.cjs",
+  "scripts": {
+    "start": "electron .",
+    "build": "electron-builder --win --x64 --publish never"
+  },
+  "devDependencies": {
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "io.github.nikodem6789.opendrone",
+    "productName": "OpenDrone",
+    "copyright": "OpenDrone",
+    "files": [
+      "main.cjs",
+      "check.cjs",
+      "offline.html",
+      "icon.ico"
+    ],
+    "directories": {
+      "output": "dist"
+    },
+    "electronLanguages": [
+      "en-US"
+    ],
+    "compression": "normal",
+    "npmRebuild": false,
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "icon.ico",
+      "artifactName": "OpenDrone-Setup-${version}.exe"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "runAfterFinish": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "OpenDrone",
+      "differentialPackage": false
+    },
+    "publish": null
+  }
+}
