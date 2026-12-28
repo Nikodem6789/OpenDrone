@@ -22,6 +22,7 @@ import { craftModel, type DroneModel } from './render/drones';
 import { DAILY_XP, GHOST_SIZE, GHOST_STEP, addXp, bestOf, daily, level, loadGhost, record, saveGhost, type Ghost } from './progress';
 import { F, Tape, type ReplayCam } from './replay';
 import { Stage } from './render/stage';
+import { repaint } from './render/tools';
 import { DETAIL, LEVELS, Pacer, type Detail, type Level } from './quality';
 import { cap, pickLevel, playing, rememberLimit, tryHigher } from './device';
 import { mix, sfx, speak } from './audio';
@@ -98,7 +99,7 @@ export class Game {
     for (let i = 0; i < 12; i++) { const mesh = new T.Mesh(g, m); mesh.castShadow = true; mesh.visible = false; mesh.scale.setScalar(0.5 + (i % 4) * 0.35); this.debris.push({ mesh, v: new T.Vector3() }); }
     // Once can be bad luck. Losing it again in the middle of a flight means that this is too much for the chip.
     canvas.addEventListener('webglcontextlost', () => { if (!document.hidden && ++this.losses > 1) rememberLimit(LEVELS[Math.max(0, LEVELS.indexOf(this.quality) - 1)], true); this.onChip(true); });
-    canvas.addEventListener('webglcontextrestored', () => { this.view.bake(this.renderer); this.onChip(false); });
+    canvas.addEventListener('webglcontextrestored', () => { repaint(); this.view.bake(this.renderer); this.onChip(false); });
     this.reset();
   }
 

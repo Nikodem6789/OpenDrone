@@ -20,7 +20,7 @@ import type { Input } from '../input';
 import { controls, keyList, padPage, tiltRow, touchList } from './controls';
 import { h, icon, row, segmented, slider, toggle } from './dom';
 
-export interface Nav { readonly input: Input; fly(): void; home(): void; restart(): void; changed(): void; /** The workbench, for the drone you just crashed. */ repair(): void; workshop(): void }
+export interface Nav { readonly input: Input; fly(): void; home(): void; restart(): void; changed(): void; /** The workbench, for the drone you just crashed. */ repair(): void; workshop(): void; /** A panel was closed that may have covered the crash panel. */ closed(): void }
 let host: HTMLElement; let onClose: () => void = () => {};
 let lastFocus: Element | null = null;
 export const setHost = (e: HTMLElement) => (host = e);
@@ -47,13 +47,13 @@ function rulesList(r: Region) {
 }
 const source = (r: Region) => h('p.fine', null, `A teaching summary for drones under 250 g, checked December 2026. Distances to the airfield are shrunk to fit the map. Read the current rules at `, h('a', { href: r.url, target: '_blank', rel: 'noopener' }, r.authority), ' before a real flight.');
 
-export function regionPicker(nav: Nav, then?: () => void) {
+export function regionPicker(nav: Nav, then?: () => void, back = () => nav.closed()) {
   const pick = (f: () => void) => () => { f(); saveSettings(); nav.changed(); closePanel(true); then?.(); };
   panel('mid', 'Rules', [
     h('button.norule' + (settings.rules ? '' : '.on'), { onclick: pick(() => (settings.rules = false)) }, h('b', null, 'No rules'), h('small', null, 'Fly anywhere, as high and as far as you like. No zones and no strikes.')),
     h('h4', null, 'Or fly by the real rules of a country'),
     h('div.regions', null, REGIONS.map((r) => h('button' + (settings.rules && settings.region === r.id ? '.on' : ''), { onclick: pick(() => { settings.region = r.id as RegionId; settings.rules = true; }) }, h('b.code', null, r.code), h('span', null, h('b', null, r.name), h('small', null, `${r.authority}, max ${r.maxHeight} m`))))),
-  ]);
+  ], back);
 }
 const value = (m: Mode, v: number) => (m === 'race' ? `${v.toFixed(2)} s` : m === 'stars' ? `${v} star${v === 1 ? '' : 's'}` : `${v.toLocaleString()} pts`);
 const medalDot = (n: number) => h('i.medal.m' + n, { title: MEDALS[n] });
@@ -84,8 +84,8 @@ export function preflight(nav: Nav) {
       row('Unbreakable', flag('unbreakable', 'Unbreakable'), free ? 'Bounce off things instead of crashing' : 'Bounce off things. No medals while this is on'),
       fpv ? row('Control', segmented([[false, 'Assisted'], [true, 'Acro']], () => settings.acro, (v) => { settings.acro = v; saveSettings(); }), 'Assisted levels itself and has one-button flips. Acro is full manual.') : free && row('Beginner Mode', flag('beginner', 'Beginner Mode'), 'Keeps you slow and within 30 m'),
       batteryRow(), windRow(),
-      rules && h('details', null, h('summary', null, `${r.name} rules`), h('button.link', { onclick: () => regionPicker(nav, () => preflight(nav)) }, 'Change country'), h('p.fine0', null, `Break a rule and you have ${GRACE} seconds to fix it. Too long or too often costs a strike. ${MAX_STRIKES} strikes and you start again.`), c.grams >= 250 && h('p.fine0', null, `These are the rules for drones under 250 g. The ${c.name} weighs ${c.grams.toLocaleString()} g, so real rules for it are stricter.`), rulesList(r), source(r)),
-      h('details', null, h('summary', null, 'Controls'), controls(nav.input, fpv))))], () => {},
+      rules && h('details', null, h('summary', null, `${r.name} rules`), h('button.link', { onclick: () => regionPicker(nav, () => preflight(nav), () => preflight(nav)) }, 'Change country'), h('p.fine0', null, `Break a rule and you have ${GRACE} seconds to fix it. Too long or too often costs a strike. ${MAX_STRIKES} strikes and you start again.`), c.grams >= 250 && h('p.fine0', null, `These are the rules for drones under 250 g. The ${c.name} weighs ${c.grams.toLocaleString()} g, so real rules for it are stricter.`), rulesList(r), source(r)),
+      h('details', null, h('summary', null, 'Controls'), controls(nav.input, fpv))))], () => nav.closed(),
     h('button.primary', { onclick: () => { closePanel(true); nav.fly(); } }, 'Fly', icon('up')));
 }
 const batteryRow = () => row('Battery drain', slider('Battery drain', 0, 10, 0.25, () => settings.drain, (v) => { settings.drain = v; saveSettings(); }, (v) => (v === 0 ? 'Off' : v === 1 ? 'Real' : `${v}×`)), 'How fast the battery runs down');

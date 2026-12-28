@@ -9,9 +9,9 @@ interface Front { wide: number; high: number; mat: T.MeshStandardMaterial }
 const N = 512;
 
 function front(wide: number, high: number, paint: (g: CanvasRenderingContext2D, glass: (x: number, y: number, w: number, h: number) => void, r: () => number) => void, seed: number, night: number, wall = 0.85): Front {
-  const panes: [number, number, number, number][] = [], r = L.rng(seed), map = canvasTexture(N, N, (g) => paint(g, (x, y, w, h) => {
+  const panes: [number, number, number, number][] = []; let r = L.rng(seed); const map = canvasTexture(N, N, (g) => { r = L.rng(seed); panes.length = 0; paint(g, (x, y, w, h) => {
     const s = g.createLinearGradient(x, y, x + w * 0.6, y + h), v = 0.85 + r() * 0.3; s.addColorStop(0, `rgb(${118 * v},${150 * v},${172 * v})`); s.addColorStop(0.45, `rgb(${52 * v},${74 * v},${90 * v})`); s.addColorStop(1, `rgb(${26 * v},${38 * v},${47 * v})`); g.fillStyle = s; g.fillRect(x, y, w, h); panes.push([x, y, w, h]);
-  }, r), [1, 1]); map.anisotropy = 8;
+  }, r); }, [1, 1]); map.anisotropy = 8;
   // Green holds roughness and blue holds metalness: glass is smooth and mirrors the sky.
   const shine = canvasTexture(N, N, (g) => { g.fillStyle = `rgb(0,${Math.round(wall * 255)},0)`; g.fillRect(0, 0, N, N); g.fillStyle = 'rgb(0,28,150)'; for (const p of panes) g.fillRect(...p); }, [1, 1]); shine.colorSpace = T.NoColorSpace;
   const mat = new T.MeshStandardMaterial({ map, roughnessMap: shine, metalnessMap: shine, roughness: 1, metalness: 1, vertexColors: true });

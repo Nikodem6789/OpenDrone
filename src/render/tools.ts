@@ -6,11 +6,18 @@ export type V3 = [number, number, number];
 export const M = (color: number, rough = 0.9, extra: T.MeshStandardMaterialParameters = {}) => new T.MeshStandardMaterial({ color, roughness: rough, ...extra });
 export const box = (w: number, h: number, d: number, x = 0, y = 0, z = 0) => new T.BoxGeometry(w, h, d).translate(x, y, z);
 
+/** Pictures that did not turn out because the browser's graphics process stopped in the middle of painting. */
+const undone = new Map<T.Texture, () => ImageData | HTMLCanvasElement>();
+/** Paints them again. Call this when the graphics are back. */
+export function repaint() { for (const [t, paint] of undone) { const px = paint(); if (px instanceof ImageData) { t.image = px; t.needsUpdate = true; undone.delete(t); } } }
 /** A picture painted once. The pixels are kept as plain data, because a browser empties its canvases as well when the graphics chip stops. */
 export function canvasTexture(w: number, h: number, draw: (g: CanvasRenderingContext2D) => void, repeat?: [number, number]) {
-  const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d', { willReadFrequently: true })!; draw(g);
-  let px: ImageData | null = null; try { px = g.getImageData(0, 0, w, h); } catch { /* Safari refuses while its graphics process is busy. Then the canvas itself stays. */ }
-  const t = px ? new T.Texture(px) : new T.CanvasTexture(c); t.needsUpdate = true; t.colorSpace = T.SRGBColorSpace; t.anisotropy = 4; if (px) c.width = c.height = 0;
+  const paint = () => {
+    const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d', { willReadFrequently: true })!; draw(g);
+    try { const px = g.getImageData(0, 0, w, h); c.width = c.height = 0; return px; } catch { return c; } // Safari refuses while its graphics process is busy or gone
+  };
+  const px = paint(), t: T.Texture = new T.Texture(px); t.needsUpdate = true; t.colorSpace = T.SRGBColorSpace; t.anisotropy = 4;
+  if (!(px instanceof ImageData)) { undone.set(t, paint); t.addEventListener('dispose', () => undone.delete(t)); }
   if (repeat) { t.wrapS = t.wrapT = T.RepeatWrapping; t.repeat.set(...repeat); }
   return t;
 }

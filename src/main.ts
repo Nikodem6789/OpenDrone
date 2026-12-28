@@ -81,6 +81,7 @@ function start() {
     restart() { nav.fly(); },
     repair() { openBench(false); },
     workshop() { if (flying) nav.home(); workshop(nav); },
+    closed() { if (flying && game.over && closeEnd) S.endPanel(nav, game.over, game, replay); },
     home() { flying = false; stale = true; game.running = false; input.enabled = false; hud.leave(); quiet(); app.dataset.screen = 'home'; label(); },
     changed() { stale = true; theme(); arrange(); rotation(); label(); hud.sync(); },
   };
@@ -97,7 +98,7 @@ function start() {
     if (game.replay) { if (a === 'pause' || a === 'replay') hud.closeReplay(); return; }
     if (a === 'replay') { if (input.enabled || (flying && game.over && closeEnd)) replay(); return; }
     if (a !== 'pause') { hud.action(a); return; }
-    if (S.isOpen()) { if (!flying || !game.over) S.closePanel(); } else if (flying && !game.over) { pause(); S.pausePanel(nav, resume, replay); }
+    if (S.isOpen()) panels.querySelector<HTMLElement>('.panel header .x')?.click(); else if (flying && !game.over) { pause(); S.pausePanel(nav, resume, replay); }
   };
   // Menus with a controller or the arrow keys: the focus moves over whatever is on top.
   const focus = new Focus(() => bench?.el ?? panels.querySelector<HTMLElement>('.panel') ?? (game.replay ? hud.el.querySelector<HTMLElement>('.rbar') : flying ? null : home)), open = () => panels.querySelector<HTMLElement>('.panel');
