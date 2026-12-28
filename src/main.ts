@@ -21,6 +21,9 @@ import { Repair } from './ui/repair';
 import { myCraft } from './garage';
 import { plan } from './plan';
 import { careerPanel } from './ui/career';
+import { built, challenge as dare } from './ui/mytracks';
+import { Builder } from './sim/build';
+import { unpack } from './share';
 import { starsTotal } from './career';
 
 const app = document.getElementById('app')!;
@@ -90,10 +93,11 @@ function start() {
     changed() { stale = true; theme(); arrange(); rotation(); label(); hud.sync(); },
   };
   const hud = new Hud(game, input, map, {
-    back: () => { if (game.airborne) { pause(); S.pausePanel(nav, resume, replay); } else nav.home(); },
+    back: () => { if (game.mission instanceof Builder) { pause(); built(nav, game.mission, resume); } else if (game.airborne || game.mission) { pause(); S.pausePanel(nav, resume, replay); } else nav.home(); },
     settings: (tab) => { pause(); S.settingsPanel(nav, true, resume, tab); },
     album: () => { pause(); void S.albumPanel(resume); },
     full: () => fullscreen(), replay, replayed, repair: () => openBench(true),
+    built: () => { if (!(game.mission instanceof Builder)) return; pause(); built(nav, game.mission, resume); },
   });
   game.onEnd = (e) => { input.enabled = false; hud.stopRecording(); hud.close(); closeEnd = true; S.endPanel(nav, e, game, replay); };
   input.onAction = (a) => {
@@ -165,6 +169,9 @@ function start() {
       h('p.unofficial', null, 'Unofficial simulator. Not affiliated with Potensic or DJI.')));
   app.replaceChildren(home, hud.el, panels, loading);
   app.dataset.screen = 'home'; label(); void album.list();
+  /** A link from a friend: the address holds the track and the flight. */
+  const guest = () => { if (!location.hash.startsWith('#go=')) return; const s = unpack(location.hash); history.replaceState(null, '', location.pathname + location.search); if (flying) nav.home(); if (s) dare(nav, s); else S.panel('mid', 'This link does not work', [h('p', null, 'Part of it is missing. Ask your friend to send it again, and copy all of it.')], () => {}); };
+  addEventListener('hashchange', guest); guest();
 
   const resize = () => { const w = hud.feed.clientWidth, t = hud.feed.clientHeight; game.resize(w, t); bench?.size(w, t, w < t * 1.05); };
   // The layout follows the shape of the window: tall, compact (a phone on its side) or full.

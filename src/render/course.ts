@@ -3,7 +3,8 @@ import * as T from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Race } from '../sim/race';
 import { AT } from '../sim/race';
-import { floorAt, type Line, type TrackGate, type V } from '../sim/track';
+import { Line, floorAt, type TrackGate, type V, type Way } from '../sim/track';
+import type { Builder } from '../sim/build';
 import { free } from './look';
 import { canvasTexture, rod } from './tools';
 
@@ -23,11 +24,11 @@ const NEXT = new T.Color(GO).multiplyScalar(1.7), SOON = new T.Color(0x2aa8ff), 
 /** The gates of a track. All of them stand there all the time, and light shows where to go. */
 export class CourseView {
   readonly root = new T.Group(); private gates: Built[] = [];
-  constructor(gates: TrackGate[], finish = gates.length - 1) { gates.forEach((g, i) => { const b = this.build(g, i === finish); this.gates.push(b); this.root.add(b.root); }); }
+  constructor(gates: TrackGate[], finish = gates.length - 1, private legs = true) { gates.forEach((g, i) => { const b = this.build(g, i === finish); this.gates.push(b); this.root.add(b.root); }); }
   private build(g: TrackGate, last: boolean): Built {
     const root = new T.Group(), led = new T.MeshBasicMaterial({ color: CALM.clone(), toneMapped: false }), solid: T.BufferGeometry[] = [], light: T.BufferGeometry[] = [], r = g.r, k = Math.min(1, r / 2.2), y0 = floorAt(g.x, g.z), wide = 0.36 * k, deep = 0.16 * k, flat = g.kind === 'dive'; let hint: T.Object3D | null = null;
     root.position.set(g.x, y0 + (g.kind === 'flag' ? 0 : g.y), g.z); root.rotation.y = -g.a;
-    const stripe = (i: number) => (last ? (i % 2 ? WHITE : BLACK) : i % 2 ? WHITE : INK), foot = (x: number, z: number, top: number) => { const wx = g.x + Math.cos(g.a) * x - Math.sin(g.a) * z, wz = g.z + Math.sin(g.a) * x + Math.cos(g.a) * z, low = floorAt(wx, wz) - y0 - g.y; if (top - low > 0.15) solid.push(tint(rod([x, low, z], [x, top, z], 0.05 * k, 6), 0x3a4152), tint(new T.CylinderGeometry(0.26 * k, 0.3 * k, 0.05, 10).translate(x, low + 0.03, z), 0x3a4152)); };
+    const stripe = (i: number) => (last ? (i % 2 ? WHITE : BLACK) : i % 2 ? WHITE : INK), foot = (x: number, z: number, top: number) => { if (!this.legs) return; const wx = g.x + Math.cos(g.a) * x - Math.sin(g.a) * z, wz = g.z + Math.sin(g.a) * x + Math.cos(g.a) * z, low = floorAt(wx, wz) - y0 - g.y; if (top - low > 0.15) solid.push(tint(rod([x, low, z], [x, top, z], 0.05 * k, 6), 0x3a4152), tint(new T.CylinderGeometry(0.26 * k, 0.3 * k, 0.05, 10).translate(x, low + 0.03, z), 0x3a4152)); };
     if (g.kind === 'flag') {
       const tall = 6; solid.push(tint(rod([0, 0, 0], [0, tall, 0], 0.05, 8), 0xc9d0dc), tint(new T.CylinderGeometry(0.34, 0.4, 0.08, 12).translate(0, 0.04, 0), 0x3a4152));
       const s = new T.Shape(), side = -g.turn; s.moveTo(0, 1.1); s.lineTo(side * 0.95, 1.5); s.quadraticCurveTo(side * 1.25, 4.2, side * 0.55, 5.6); s.quadraticCurveTo(side * 0.3, 6, 0, tall); s.closePath(); const cloth = new T.ShapeGeometry(s, 10); for (const q of [cloth, cloth.clone().rotateY(Math.PI).scale(-1, 1, 1)]) solid.push(tint(q.translate(0, 0, 0), INK));
@@ -49,7 +50,8 @@ export class CourseView {
   mark(next: number, time: number) {
     const n = this.gates.length; this.gates.forEach((b, i) => { const now = next >= 0 && next % n === i, soon = next >= 0 && (next + 1) % n === i; b.led.color.copy(now ? NEXT : soon ? SOON : CALM); if (now) b.led.color.multiplyScalar(1 + Math.sin(time * 7) * 0.25); if (b.hint) { b.hint.visible = now || soon; b.hint.position.y = (b.hint.userData.at as number) + Math.sin(time * 4) * 0.15; (b.hint.children[0] as T.Mesh<T.BufferGeometry, T.MeshBasicMaterial>).material.color.copy(now ? NEXT : SOON); } });
   }
-  get count() { return this.gates.length; }
+  /** Gives the first gate another colour. */
+  tone(c: number) { this.gates[0]?.led.color.set(c); }
   dispose() { free(this.root); this.root.removeFromParent(); }
 }
 /** An arrow that points up. */
@@ -97,9 +99,28 @@ export class Flyer {
   dispose() { for (const o of [this.craft.children[0], this.craft.children[1], this.discs] as T.Mesh[]) (o.material as T.Material).dispose(); this.trail.geometry.dispose(); (this.trail.material as T.Material).dispose(); this.glow.material.dispose(); if (this.tag) { this.tag.material.map?.dispose(); this.tag.material.dispose(); } this.root.removeFromParent(); }
 }
 /** How a drone has to lean to fly along a line at this moment. */
-export function lean(l: Line, t: number, heading: number, out = new T.Quaternion()) {
+export function lean(l: Way, t: number, heading: number, out = new T.Quaternion()) {
   const h = 0.13, a = l.at(t - h), b = l.at(t), c = l.at(t + h), v = new T.Vector3(c.x - a.x, c.y - a.y, c.z - a.z).divideScalar(2 * h), up = new T.Vector3((a.x - 2 * b.x + c.x) / h ** 2, (a.y - 2 * b.y + c.y) / h ** 2 + 9.81, (a.z - 2 * b.z + c.z) / h ** 2).addScaledVector(v, 0.42); if (t < h * 2) up.set(0, 1, 0); if (up.lengthSq() < 4) up.set(0, 1, 0); up.normalize();
   const f = v.lengthSq() > 1 && Math.hypot(v.x, v.z) > 0.6 ? new T.Vector3(v.x, 0, v.z) : new T.Vector3(Math.sin(heading), 0, -Math.cos(heading)); f.addScaledVector(up, -f.dot(up)); if (f.lengthSq() < 1e-4) f.set(Math.sin(heading), 0, -Math.cos(heading)); f.normalize(); const x = new T.Vector3().crossVectors(f, up).normalize(); return out.setFromRotationMatrix(new T.Matrix4().makeBasis(x, up, f.negate()));
+}
+
+/** The track being built: its gates with numbers, the way between them, and a see-through gate where the next one would go. */
+export class BuildView implements MissionView {
+  readonly root = new T.Group(); private gates: CourseView | null = null; private next: CourseView | null = null; private extra = new T.Group(); private version = -1;
+  constructor(private b: Builder, private finish: (o: T.Object3D) => void) { this.root.add(this.extra); }
+  private rebuild() {
+    const b = this.b; this.version = b.version; this.gates?.dispose(); this.next?.dispose(); free(this.extra); this.extra.clear();
+    this.gates = new CourseView(b.gates); this.next = new CourseView([b.preview], -1, false); this.root.add(this.gates.root, this.next.root);
+    this.next.root.traverse((o) => { const m = (o as T.Mesh).material as T.Material | undefined; if (m) { m.transparent = true; m.opacity = 0.6; m.depthWrite = false; } (o as T.Mesh).castShadow = false; });
+    b.gates.forEach((g, i) => { const map = canvasTexture(64, 64, (x) => { x.fillStyle = '#ffc928'; x.beginPath(); x.arc(32, 32, 29, 0, 7); x.fill(); x.fillStyle = '#16224f'; x.font = '800 34px Archivo, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(String(i + 1), 32, 35); }), s = new T.Sprite(new T.SpriteMaterial({ map, depthWrite: false })); s.scale.setScalar(1.3); s.position.set(g.x, floorAt(g.x, g.z) + (g.kind === 'flag' ? 7 : g.y + (g.kind === 'dive' ? 1 : g.r + 1.3)), g.z); this.extra.add(s); });
+    if (b.gates.length > 1) { const P = [...new Line({ ...b.track('', ''), laps: 1 }, { top: 20, grip: 20, push: 12 }).points()].filter((_, i) => i % 2 === 0), g = new T.BufferGeometry().setFromPoints(P.map((p) => new T.Vector3(p.x, p.y, p.z))), l = new T.LineSegments(g, new T.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.55, depthWrite: false })); this.extra.add(l); }
+    this.root.traverse((o) => (o.userData.moves = true)); this.finish(this.root);
+  }
+  show(_: Float32Array, __: number, time: number) {
+    const b = this.b, g = b.preview; if (b.version !== this.version) this.rebuild(); this.gates!.mark(b.near, time); const o = this.next!.root.children[0]; o.position.set(g.x, floorAt(g.x, g.z) + (g.kind === 'flag' ? 0 : g.y), g.z); o.rotation.y = -g.a; this.next!.mark(0, time); this.next!.root.visible = b.near < 0;
+    if (!b.ok) this.next!.tone(0xff3d5a);
+  }
+  dispose() { this.gates?.dispose(); this.next?.dispose(); free(this.extra); this.root.removeFromParent(); }
 }
 
 export class RaceView implements MissionView {

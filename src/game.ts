@@ -31,6 +31,9 @@ import { plan } from './plan';
 import { fieldFor, learn, settle, type Won } from './career';
 import type { Cue, Flying, Mission, Spawn } from './sim/mission';
 import { Race } from './sim/race';
+import { Builder } from './sim/build';
+import { Trace } from './share';
+import { flownOf, keepRun } from './tracks';
 import { pipes } from './sim/track';
 import type { Quad } from './sim/craft';
 import type { Event } from './sim/events';
@@ -193,11 +196,11 @@ export class Game {
   /** Sets up an event: what stands there, who takes part, and where the drone starts. */
   private stage2(e: Event | null) {
     this.scenery?.dispose(); this.scenery = null; this.mission = null; this.lost = null; this.hold = 0; let from: { x: number; z: number } = HOME;
-    if (e) { this.mission = new Race(e.track, this.craft as Quad, e.field ?? fieldFor(e)); from = { x: this.mission.start.x - Math.sin(this.mission.start.a) * 5 + Math.cos(this.mission.start.a) * 5.5, z: this.mission.start.z + Math.cos(this.mission.start.a) * 5 + Math.sin(this.mission.start.a) * 5.5 }; }
+    if (e) { this.mission = e.kind === 'build' ? new Builder(e.map, (p) => { const n = this.colliders.nearest([p.x, p.y, p.z]); return n ? n.d : 20; }, e.old) : new Race(e.track, this.craft as Quad, e.kind === 'race' ? e.field ?? fieldFor(e) : { pilots: [], marks: [], band: 0, seed: 1, ghosts: e.ghosts.map((g) => ({ name: g.name, color: g.color, way: new Trace(g.run) })) }); if (e.kind !== 'build') from = { x: this.mission.start.x - Math.sin(this.mission.start.a) * 5 + Math.cos(this.mission.start.a) * 5.5, z: this.mission.start.z + Math.cos(this.mission.start.a) * 5 + Math.sin(this.mission.start.a) * 5.5 }; }
     // You stand next to the start with your controller.
     const dy = L.terrain(from.x, from.z) - L.terrain(HOME.x, HOME.z); Object.assign(L.PILOT, from); this.view.pilot.position.set(from.x - HOME.x, dy, from.z - HOME.z);
     const M = this.mission; this.colliders.setExtra(M instanceof Race ? M.track.gates.flatMap((g) => pipes(g).map(({ a, b }) => ({ t: 'rod' as const, a: [a.x, a.y, a.z] as [number, number, number], b: [b.x, b.y, b.z] as [number, number, number], r: 0.09, label: g.kind === 'flag' ? 'a flag' : 'a gate' }))) : []);
-    if (!M) return; this.scenery = viewOf(M, this.detail, Math.max(0.5, this.craft.size)); if (this.scenery) { this.view.finish(this.scenery.root); this.view.scene.add(this.scenery.root); } this.place(M.start); this.armed = true;
+    if (!M) return; this.scenery = viewOf(M, this.detail, Math.max(0.5, this.craft.size), (o) => this.view.finish(o)); if (this.scenery) { this.view.finish(this.scenery.root); this.view.scene.add(this.scenery.root); } this.place(M.start); this.armed = true;
   }
   /** Puts the drone somewhere, standing or hovering, with everything else at rest. */
   private place(s: Spawn) {
@@ -214,7 +217,7 @@ export class Game {
     const M = this.mission; if (!M || this.over) return; const was = M.wait; for (const c of M.step(from, this.flying(), STEP)) { if (c.sound) sfx(c.sound, c.k); if (c.say) this.onToast(c.say); if (c.big || c.split) this.onCue(c); }
     if (was > 0 && M.wait <= 0) { this.startFlight(); if (!this.isFpv) this.atom.takeoff(); else if (!(this.input.low && settings.acro)) this.fpv.launch(); }
     if (M.outcome && plan.event) {
-      const won = settle(plan.event, M.outcome); if (M instanceof Race && M.lines.length) learn(plan.event, M.time); this.earn(won.xp);
+      const won = settle(plan.event, M.outcome); if (M instanceof Race) { if (plan.event.kind === 'race') learn(plan.event, M.time); keepRun(plan.event.kind === 'race' ? M.track.id : plan.event.id, plan.event.craft, flownOf(M.time, M.splits, M.trace)); } this.earn(won.xp);
       this.over = { kind: 'finish', title: won.title, detail: won.text, lesson: '', strikes: [], won }; this.wreck = 1.6; saveStats();
     }
   }

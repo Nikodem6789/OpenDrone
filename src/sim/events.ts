@@ -2,13 +2,18 @@
 import type { CraftId } from './craft';
 import type { MapId } from './maps';
 import type { Field } from './race';
+import type { Flown } from '../share';
 import type { Track } from './track';
 import { trackOf } from './tracks';
 
 interface Base { id: string; name: string; text: string; map: MapId; craft: CraftId; /** Wind in m/s. */ wind?: number }
 /** Laps against other pilots. rivals: numbers in PILOTS, the strongest first. tier: 0 for the first cup, more for later ones. */
 export interface RaceEvent extends Base { kind: 'race'; track: Track; rivals: number[]; tier: number; /** Set just before the start. */ field?: Field }
-export type Event = RaceEvent;
+/** A track flown alone, or against flights that were recorded. */
+export interface TrialEvent extends Base { kind: 'trial'; track: Track; ghosts: { name: string; color: number; run: Flown }[]; /** Somebody sent this. */ from?: string }
+/** Building a track. */
+export interface BuildEvent extends Base { kind: 'build'; old: Track | null }
+export type Event = RaceEvent | TrialEvent | BuildEvent;
 
 export interface Cup { id: string; name: string; text: string; map: MapId; /** Stars you need before it opens. */ need: number; events: RaceEvent[] }
 const cup = (id: string, name: string, text: string, need: number, tier: number, craft: CraftId, races: [track: string, text: string, rivals: number[]][]): Cup => {

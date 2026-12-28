@@ -13,10 +13,10 @@ const fpv = () => craftOf(plan.craft).kind === 'fpv';
 /** What a device has without any controller. */
 const REST = touchScreen ? 'touch' : 'keys';
 
-export type Action = 'takeoff' | 'rth' | 'view' | 'shutter' | 'V' | 'N' | 'S' | 'slower' | 'faster' | 'acro' | 'gimbal' | 'pause' | 'mapsize' | 'zoomin' | 'zoomout' | 'restart' | 'replay' | 'look' | 'arm' | 'disarm' | `flip-${Flip}`;
+export type Action = 'takeoff' | 'rth' | 'view' | 'shutter' | 'V' | 'N' | 'S' | 'slower' | 'faster' | 'acro' | 'gimbal' | 'pause' | 'mapsize' | 'zoomin' | 'zoomout' | 'restart' | 'replay' | 'look' | 'arm' | 'disarm' | 'undo' | 'kind' | `flip-${Flip}`;
 /** What a controller does while a menu is open. */
 export type Menu = Way | 'press' | 'release' | 'back' | 'start';
-const KEYS: Record<string, Action> = { KeyT: 'takeoff', KeyH: 'rth', KeyV: 'view', Space: 'shutter', Digit1: 'V', Digit2: 'N', Digit3: 'S', KeyF: 'acro', KeyC: 'gimbal', Escape: 'pause', KeyM: 'mapsize', KeyR: 'restart', KeyP: 'replay', KeyL: 'look' };
+const KEYS: Record<string, Action> = { KeyT: 'takeoff', KeyH: 'rth', KeyV: 'view', Space: 'shutter', Digit1: 'V', Digit2: 'N', Digit3: 'S', KeyF: 'acro', KeyC: 'gimbal', Escape: 'pause', KeyM: 'mapsize', KeyR: 'restart', KeyP: 'replay', KeyL: 'look', KeyZ: 'undo', Backspace: 'undo', KeyG: 'kind' };
 const FLIPS: Record<string, Action> = { ArrowUp: 'flip-front', ArrowDown: 'flip-back', ArrowLeft: 'flip-left', ArrowRight: 'flip-right' }, WAYS: Record<string, Way> = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' };
 /** Buttons of a console controller while flying, numbered as in the standard layout. The triggers tilt the camera. */
 export const PAD: Record<'gps' | 'fpv', Partial<Record<number, Action>>> = {

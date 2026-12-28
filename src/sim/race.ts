@@ -3,7 +3,7 @@ import type { Vector3 } from 'three';
 import { levelSpeed, type Quad } from './craft';
 import { NOTHING, STATE, clock, type Cue, type Flying, type Mission, type Outcome, type Spawn, type Stars } from './mission';
 import { rng } from './noise';
-import { Line, course, floorAt, middle, passes, scaleOf, through, type Hand, type Track, type TrackGate, type V } from './track';
+import { Line, course, floorAt, middle, passes, scaleOf, through, type Hand, type Track, type TrackGate, type V, type Way } from './track';
 
 /** Someone you race against. Each one flies the same drone in a different way. */
 export interface Pilot { name: string; color: number; about: string; /** Top speed, cornering and acceleration compared to a good pilot. */ top: number; grip: number; push: number; /** How far the line wanders, 0 to 1. */ wide: number; /** How likely a crash is in one race. */ risk: number }
@@ -29,47 +29,51 @@ export interface Field {
   /** Numbers in PILOTS. */ pilots: number[];
   /** How good each one is: 1 finishes in the time of a very good pilot, 0.5 needs twice as long. */ marks: number[];
   /** How much they wait for you or catch up, 0 to 0.3. */ band: number; seed: number;
+  /** Recorded flights that take part as well. */ ghosts?: { name: string; color: number; way: Way }[];
 }
+/** Seconds between two points of the path that is kept of your flight. */
+export const TRACE = 0.05;
 const START = 4.4, DOWN = 2.6, clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
 export const ORDER = ['', '1st', '2nd', '3rd', '4th', '5th', '6th', '7th', '8th'];
 
 export class Race implements Mission {
   readonly state = new Float32Array(STATE); readonly start: Spawn; readonly brief: string;
-  readonly course: TrackGate[]; readonly lines: Line[]; readonly pilots: Pilot[];
+  readonly course: TrackGate[]; readonly lines: Way[]; readonly pilots: Pick<Pilot, 'name' | 'color'>[];
+  /** Where you were, twenty times a second. */ readonly trace: number[] = [];
   wait = START; time = 0; next = 0; outcome: Outcome | null = null;
   /** Seconds at each gate, and when each rival was there. */
   readonly splits: number[] = []; readonly seen: number[][]; readonly done: (number | null)[];
-  private tau: number[]; private rate: number[]; private react: number[]; private slips: number[][]; private warm: number[]; private base: Line; private place = 1; private told = -9; private band: number; private last = 0;
+  private tau: number[]; private rate: number[]; private react: number[]; private slips: number[][]; private warm: number[]; private free: boolean[]; private base: Line; private place = 1; private told = -9; private band: number; private last = 0;
 
   constructor(readonly track: Track, craft: Pick<Quad, 'power' | 'drag' | 'flow'>, field: Field) {
     const r = rng(field.seed), hand = handOf(craft), k = scaleOf(track), n = Math.min(MOST_RIVALS, field.pilots.length), mine = Math.floor(n / 2), wander = Math.min(1.1, Math.max(0.1, (Math.min(...track.gates.map((g) => g.r)) - 1.1 * k) * 0.5));
-    this.course = course(track); this.band = field.band; this.base = new Line(track, hand); this.pilots = field.pilots.slice(0, n).map((i) => PILOTS[i % PILOTS.length]);
+    this.course = course(track); this.band = field.band; this.base = new Line(track, hand); const cast = field.pilots.slice(0, n).map((i) => PILOTS[i % PILOTS.length]), ghosts = (field.ghosts ?? []).slice(0, MOST_RIVALS - n); this.pilots = [...cast, ...ghosts];
     this.start = { ...track.start, y: 0, hover: false };
-    this.lines = this.pilots.map((p, i) => {
+    this.lines = cast.map((p, i): Way => {
       const slot = ((i < mine ? i : i + 1) - mine) * 1.7 * k, a = r() * 6.28, b = r() * 6.28, far = 85 * k + r() * 40 * k, near = 34 * k + r() * 12 * k, w = wander * p.wide;
       return new Line(track, { top: hand.top * p.top, grip: hand.grip * p.grip, push: hand.push * p.push }, (s) => slot * Math.exp(-((s / (16 * k)) ** 2)) + w * (0.65 * Math.sin((s / far) * 6.28 + a) + 0.35 * Math.sin((s / near) * 6.28 + b)) * Math.min(1, s / (30 * k)));
     });
-    this.rate = this.lines.map((l, i) => (l.time * field.marks[i]) / this.base.time); this.tau = this.lines.map(() => 0); this.warm = this.lines.map(() => 1); this.done = this.lines.map(() => null); this.seen = this.lines.map(() => []);
-    this.react = this.lines.map(() => 0.12 + r() * 0.4); this.slips = this.pilots.map((p, i) => (r() < p.risk ? [this.lines[i].time * (0.18 + r() * 0.68)] : []));
+    this.rate = this.lines.map((l, i) => (l.time * field.marks[i]) / this.base.time); for (const g of ghosts) { this.lines.push(g.way); this.rate.push(1); } this.free = this.lines.map((_, i) => i < n); this.tau = this.lines.map(() => 0); this.warm = this.lines.map(() => 1); this.done = this.lines.map(() => null); this.seen = this.lines.map(() => []);
+    this.react = this.lines.map((_, i) => (i < n ? 0.12 + r() * 0.4 : 0)); this.slips = [...cast, ...ghosts.map(() => ({ risk: 0 }))].map((p, i) => (r() < p.risk ? [this.lines[i].time * (0.18 + r() * 0.68)] : []));
     this.brief = `${track.loop ? `${track.laps} laps, ${track.gates.length} gates` : `${track.gates.length} gates to the finish`}`; this.write();
   }
   /** Gates passed, and how far it is to the next one as a share between 0 and 1. */
   private far(i: number) { const g = this.lines[i].gates, j = this.seen[i].length, from = j ? g[j - 1] : 0; return j >= g.length ? j : j + clamp((this.tau[i] - from) / (g[j] - from), 0, 0.999); }
   private mine(p: V) { const j = this.next, m = this.base.marks; if (j >= m.length) return j; const q = middle(this.course[j]), len = m[j] - (j ? m[j - 1] : 0); return j + clamp(1 - Math.hypot(p.x - q.x, p.y - q.y, p.z - q.z) / len, 0, 0.999); }
   /** The time of a race line at a number of gates and a bit. */
-  private when(l: Line, far: number) { const j = Math.min(l.gates.length - 1, Math.floor(far)), a = j ? l.gates[j - 1] : 0; return a + (l.gates[j] - a) * (far - j); }
+  private when(l: Way, far: number) { const j = Math.min(l.gates.length - 1, Math.floor(far)), a = j ? l.gates[j - 1] : 0; return a + (l.gates[j] - a) * (far - j); }
 
   step(from: Vector3, f: Flying, dt: number): Cue[] {
     if (this.outcome) return NOTHING; const out: Cue[] = [];
     if (this.wait > 0) {
       const was = Math.ceil(this.wait); this.wait = Math.max(0, this.wait - dt); const now = Math.ceil(this.wait); if (!now) out.push({ sound: 'gogo', big: 'Go!' }); else if (now !== was && now <= 3) out.push({ sound: 'beep', big: String(now) }); this.write(); return out;
     }
-    this.time += dt; const me = this.last = this.mine(f.pos);
+    this.time += dt; const me = this.last = this.mine(f.pos); if (this.time >= (this.trace.length / 3) * TRACE) this.trace.push(f.pos.x, f.pos.y, f.pos.z);
     this.lines.forEach((l, i) => {
       if (this.time < this.react[i]) return; const s = this.state, k = AT.fall + i;
       if (s[k] > 0) { s[k] += dt / DOWN; if (s[k] >= 1) { s[k] = 0; this.warm[i] = 0.15; } return; }
       this.warm[i] = Math.min(1, this.warm[i] + dt * 0.8); const gap = this.when(l, me) - this.tau[i]; // above zero: you are ahead
-      this.tau[i] += dt * this.rate[i] * this.warm[i] * (1 + (this.done[i] === null ? clamp(gap * 0.07, -this.band, this.band) : 0));
+      this.tau[i] += dt * this.rate[i] * this.warm[i] * (1 + (this.done[i] === null && this.free[i] ? clamp(gap * 0.07, -this.band, this.band) : 0));
       while (this.seen[i].length < l.gates.length && this.tau[i] >= l.gates[this.seen[i].length]) this.seen[i].push(this.time);
       if (this.done[i] === null && this.seen[i].length === l.gates.length) this.done[i] = this.time;
       if (this.slips[i].length && this.tau[i] >= this.slips[i][0]) { this.slips[i].shift(); s[k] = 0.001; if (this.far(i) > me - 2) out.push({ say: `${this.pilots[i].name} crashed` }); }

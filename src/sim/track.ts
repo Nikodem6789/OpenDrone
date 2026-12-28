@@ -53,8 +53,10 @@ export const scaleOf = (t: Track) => Math.max(0.15, Math.min(1.2, Math.min(...t.
 
 /** What a pilot gets out of a drone: top speed, how hard it turns, and how hard it speeds up and brakes, in m/s and m/s². */
 export interface Hand { top: number; grip: number; push: number }
+/** Somewhere to be at any time: a planned line, or a flight that was recorded. */
+export interface Way { at(time: number): V; /** When it passes each gate. */ readonly gates: number[]; readonly time: number }
 /** The way through a whole race, with the time at every point of it. */
-export class Line {
+export class Line implements Way {
   readonly n: number; private p: Float32Array; private t: Float32Array;
   /** When it passes each gate, and how far along that is. */
   readonly gates: number[] = []; readonly marks: number[] = [];

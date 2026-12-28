@@ -11,6 +11,7 @@ export interface Settings {
   region: RegionId | null; craft: CraftId; map: MapId; mode: Mode; paint: number; unbreakable: boolean; replay: number; acro: boolean; /** How fast full sticks turn an FPV drone in Acro. */ rates: RateSet; camTilt: number; /** Width of the picture through an FPV camera, in degrees. */ fov: number; /** Flight data drawn into the goggles picture. */ osd: boolean; /** Flip an FPV drone back over after a light crash. */ turtle: boolean; training: boolean; rules: boolean;
   /** Games leave the workshop setup out, so that runs count. */ factory: boolean;
   /** How fast the other pilots race. auto follows how you fly. */ rivals: 'auto' | 'easy' | 'normal' | 'hard';
+  /** What you are called in links that you send. */ name: string;
   beginner: boolean; rth: number; maxHeight: number; maxDistance: number;
   imperial: boolean; tips: boolean; wind: number; stickMode: 1 | 2; sensitivity: number;
   gimbalSpeed: number; grid: boolean; sound: boolean; /** 0 to 100. */ volume: number; /** Reads warnings aloud. */ voice: boolean; /** Satellites, radio link, cold and metal affect the drone in free flight. */ real: boolean; drain: number; sticks: boolean; /** Size of the on-screen sticks in percent. */ stickSize: number; /** Tilting the phone moves the drone. */ tilt: boolean; /** Middle of a controller stick that does nothing, and how gentle small movements are, both in percent. */ dead: number; soft: number; /** Controllers and phones shake along. */ rumble: boolean; /** auto follows the device. */ graphics: 'auto' | Level; fps: boolean; theme: Theme; sideways: boolean;
@@ -20,7 +21,7 @@ export interface Stats { flights: number; seconds: number; metres: number; crash
 /** Phones and tablets, where touch is the main way to steer. */
 export const touch = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches;
 const defaults: Settings = {
-  region: null, craft: 'atom', map: 'valley', mode: 'free', paint: 0, unbreakable: false, replay: 10, acro: false, rates: RATES, camTilt: 20, fov: 112, osd: true, turtle: true, training: false, rules: true, factory: true, rivals: 'auto', beginner: false, rth: 60, maxHeight: 120, maxDistance: 500,
+  region: null, craft: 'atom', map: 'valley', mode: 'free', paint: 0, unbreakable: false, replay: 10, acro: false, rates: RATES, camTilt: 20, fov: 112, osd: true, turtle: true, training: false, rules: true, factory: true, rivals: 'auto', name: '', beginner: false, rth: 60, maxHeight: 120, maxDistance: 500,
   imperial: false, tips: true, wind: 3, stickMode: 2, sensitivity: 1, gimbalSpeed: 40, grid: false, sound: true, volume: 80, voice: false, real: true, drain: 1, sticks: touch, stickSize: 100, tilt: false, dead: 8, soft: 20, rumble: true, graphics: 'auto', fps: false, theme: 'auto', sideways: false,
 };
 export function load<T extends object>(key: string, base: T): T {

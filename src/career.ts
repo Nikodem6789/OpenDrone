@@ -4,6 +4,7 @@ import { craftOf, type Quad } from './sim/craft';
 import type { Outcome, Stars } from './sim/mission';
 import { par, type Field } from './sim/race';
 import { load, save, settings, touch } from './store';
+import { runOf } from './tracks';
 
 interface Kept { stars: Stars; best: number }
 interface Career { done: Record<string, Kept>; /** 1 flies as fast as a very good pilot, 0.5 needs twice as long. */ skill: number; races: number }
@@ -20,6 +21,7 @@ export const cupOpen = (i: number) => starsTotal() >= CUPS[i].need;
 export interface Won extends Outcome { /** Stars you had before. */ had: Stars; best: number | null; isBest: boolean; xp: number }
 /** Writes down how an event went. */
 export function settle(e: Event, o: Outcome): Won {
+  if (e.kind !== 'race') { const run = o.value > 0 ? runOf(e.id, e.craft) : null; return { ...o, had: 0, best: run?.time ?? null, isBest: o.value > 0 && (!run || o.value < run.time), xp: 15 }; }
   const old = mine.done[e.id], had = old?.stars ?? 0, fair = o.stars > 0 || o.value > 0, isBest = fair && (!old || (o.better === 'low' ? o.value < old.best : o.value > old.best)); if (fair) { mine.done[e.id] = { stars: Math.max(had, o.stars) as Stars, best: isBest ? o.value : old!.best }; keep(); }
   return { ...o, had, best: old?.best ?? null, isBest, xp: [10, 40, 70, 120][o.stars] + Math.max(0, o.stars - had) * 40 + (isBest && old ? 15 : 0) };
 }
