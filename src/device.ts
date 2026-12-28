@@ -1,8 +1,8 @@
 // Looks at the device once, runs a short speed test if its name says nothing, and remembers what it could handle.
-import { LEVELS, guess, wake, type Device, type Guess, type Known, type Level } from './quality';
+import { LEVELS, ease, guess, wake, type Device, type Guess, type Known, type Level } from './quality';
 import { load, save } from './store';
 
-const known = wake(load<Known>('opendrone.device', { gpu: '', test: -1, limit: '', lift: 0, playing: '', died: false })), keep = () => save('opendrone.device', known);
+const known = wake(load<Known>('opendrone.device', { gpu: '', test: -1, limit: '', slow: 0, lift: 0, playing: '', died: false })), keep = () => save('opendrone.device', known);
 
 /** Draws the same heavy picture a few times on a small hidden canvas and returns a strength from 0 to 100. */
 function speedTest(gl: WebGL2RenderingContext): number {
@@ -20,25 +20,31 @@ function look(): { device: Device; guess: Guess } {
   const c = document.createElement('canvas'); c.width = c.height = 512; const gl = c.getContext('webgl2', { powerPreference: 'high-performance' }), nav = navigator as Navigator & { deviceMemory?: number }; let gpu = '';
   if (gl) { const e = gl.getExtension('WEBGL_debug_renderer_info'); gpu = String((e && gl.getParameter(e.UNMASKED_RENDERER_WEBGL)) || gl.getParameter(gl.RENDERER) || ''); }
   const d: Device = { gpu, cores: nav.hardwareConcurrency || 0, memory: nav.deviceMemory ?? 0, touch: matchMedia('(pointer: coarse)').matches, side: Math.min(screen.width, screen.height) }; let g = guess(d);
-  if (known.gpu !== gpu) Object.assign(known, { gpu, test: -1, limit: '', lift: 0, died: false });
+  if (known.gpu !== gpu) Object.assign(known, { gpu, test: -1, limit: '', slow: 0, lift: 0, died: false });
   if (!g.sure && gl) { if (known.test < 0) { try { known.test = Math.round(speedTest(gl)); } catch { known.test = -1; } } g = guess(d, known.test < 0 ? undefined : known.test); }
   keep(); gl?.getExtension('WEBGL_lose_context')?.loseContext(); return { device: d, guess: g };
 }
 let seen: ReturnType<typeof look> | null = null;
 export const device = () => (seen ??= look());
 
+/** What Auto draws as long as no flight was choppy. */
+function first(): Level { const { device: d, guess: q } = device(), i = LEVELS.indexOf(q.level); return LEVELS[Math.max(i, Math.min(d.touch ? 2 : 3, i + known.lift))]; }
 /** The level to draw at. Auto uses the guess, but never more than what stayed smooth in earlier flights. */
 export function pickLevel(want: 'auto' | Level): Level {
-  if (want !== 'auto') return want; const { device: d, guess: q } = device(), top = d.touch ? 2 : 3, g = LEVELS[Math.max(LEVELS.indexOf(q.level), Math.min(top, LEVELS.indexOf(q.level) + known.lift))]; return known.limit && LEVELS.indexOf(known.limit) < LEVELS.indexOf(g) ? known.limit : g;
+  if (want !== 'auto') return want; const g = first(); return known.limit && LEVELS.indexOf(known.limit) < LEVELS.indexOf(g) ? known.limit : g;
 }
-/** A flight at a higher level was not smooth. */
-export function rememberLimit(l: Level) { known.limit = l; known.died = false; keep(); }
+let fell = -1e9;
+/** A flight at a higher level was not smooth. Several drops within a minute count once. */
+export function rememberLimit(l: Level, forGood = false) { const t = performance.now(); if (forGood) known.slow = 2; else if (t - fell > 60000) known.slow++; fell = t; known.limit = l; known.died = false; keep(); }
 /** Lets Auto try the first guess again. */
-export function forgetLimit() { Object.assign(known, { limit: '', lift: 0, died: false }); keep(); }
+export function forgetLimit() { Object.assign(known, { limit: '', slow: 0, lift: 0, died: false }); keep(); }
 /** Why Auto stays below its first guess, or an empty text. */
-export const limited = () => (!known.limit ? '' : known.died ? 'died' : 'slow');
-/** The picture stayed smooth for a long time and the chip's name was no help: try one level more next time. */
-export function tryHigher() { if (known.lift || known.limit || device().guess.sure) return; known.lift = 1; keep(); }
+export const limited = () => (!known.limit ? '' : known.died ? 'died' : known.slow > 1 ? 'stays' : 'slow');
+/** The picture stayed smooth for a long time at the level `now`. Next time Auto takes back one step of an earlier drop. If there was none and the chip's name was no help, it tries one level above its guess. */
+export function tryHigher(now: Level) {
+  const k = ease(known, now, first()); if (k !== known) { known.limit = k.limit; keep(); }
+  if (known.lift || known.limit || known.slow || device().guess.sure) return; known.lift = 1; keep();
+}
 
 let level: Level | '' = '';
 const note = (on: boolean) => { const l = on && !document.hidden ? level : ''; if (known.playing !== l) { known.playing = l; keep(); } };

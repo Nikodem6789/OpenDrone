@@ -97,7 +97,7 @@ export class Game {
     const g = new T.BoxGeometry(0.03, 0.006, 0.05), m = new T.MeshStandardMaterial({ color: 0x24272b, roughness: 0.6 });
     for (let i = 0; i < 12; i++) { const mesh = new T.Mesh(g, m); mesh.castShadow = true; mesh.visible = false; mesh.scale.setScalar(0.5 + (i % 4) * 0.35); this.debris.push({ mesh, v: new T.Vector3() }); }
     // Once can be bad luck. Losing it again in the middle of a flight means that this is too much for the chip.
-    canvas.addEventListener('webglcontextlost', () => { if (!document.hidden && ++this.losses > 1) rememberLimit(LEVELS[Math.max(0, LEVELS.indexOf(this.quality) - 1)]); this.onChip(true); });
+    canvas.addEventListener('webglcontextlost', () => { if (!document.hidden && ++this.losses > 1) rememberLimit(LEVELS[Math.max(0, LEVELS.indexOf(this.quality) - 1)], true); this.onChip(true); });
     canvas.addEventListener('webglcontextrestored', () => { this.view.bake(this.renderer); this.onChip(false); });
     this.reset();
   }
@@ -508,7 +508,7 @@ export class Game {
         }
         if (this.airborne) { stats.seconds += dt; stats.metres += this.vel.length() * dt; }
         this.checkAcc += dt; if (this.checkAcc > 0.1 && !this.over) { this.check(this.checkAcc); this.checkAcc = 0; }
-      } else if (this.wreck > 0) { this.wreck -= dt; if (this.crashed) { const left = CUTSCENE - this.wreck; this.fall(dt * (left < 1 ? 0.3 : 1)); } if (this.wreck <= 0) this.onEnd(this.over); }
+      } else if (this.wreck > 0) { this.wreck -= Math.min(real, 0.5); if (this.crashed) { const left = CUTSCENE - this.wreck; this.fall(dt * (left < 1 ? 0.3 : 1)); } if (this.wreck <= 0) this.onEnd(this.over); }
     }
     if (!this.over) this.wreckSpin.identity();
     const on = this.running && !this.paused && !this.over && !this.dead && (this.airborne || this.armed);
@@ -546,8 +546,8 @@ export class Game {
   private adapt(real: number) {
     if (this.keepSize) return; const auto = settings.graphics === 'auto', i = LEVELS.indexOf(this.quality);
     if (this.pacer.add(real)) this.resize(this.size[0], this.size[1]);
-    if (auto && this.pacer.calm > 50) tryHigher();
-    if (auto && this.pacer.sink && i > 0) { const next = LEVELS[i - 1]; rememberLimit(next); this.view.lighten(DETAIL[next]); this.detail = { ...DETAIL[next], shadow: this.detail.shadow, world: this.detail.world }; this.quality = next; playing(next); this.pacer.reset(0.85); this.resize(this.size[0], this.size[1]); }
+    if (auto && this.pacer.calm > 50) tryHigher(this.quality);
+    if (auto && this.pacer.sink && i > 0) { const next = LEVELS[this.pacer.fps < 8 ? 0 : i - 1]; rememberLimit(next); this.view.lighten(DETAIL[next]); this.detail = { ...DETAIL[next], shadow: this.detail.shadow, world: this.detail.world }; this.quality = next; playing(next); this.pacer.reset(0.85); this.resize(this.size[0], this.size[1]); }
   }
   /** On devices without sharp shadows a soft spot shows where the drone is above the ground. */
   private spot() {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DETAIL, LEVELS, Pacer, gpuScore, guess, shortName, wake, type Device, type Known } from '../src/quality';
+import { DETAIL, LEVELS, Pacer, ease, gpuScore, guess, shortName, wake, type Device, type Known, type Level } from '../src/quality';
 
 const phone = (gpu: string, more: Partial<Device> = {}): Device => ({ gpu, cores: 8, memory: 8, touch: true, side: 412, ...more });
 const desk = (gpu: string, more: Partial<Device> = {}): Device => ({ gpu, cores: 8, memory: 8, touch: false, side: 1080, ...more });
@@ -36,11 +36,22 @@ describe('keeping it smooth', () => {
   it('raises it again when the scene gets lighter', () => { const p = new Pacer(); run(p, 20, 24); const low = p.scale; run(p, 90, 6); expect(low).toBeLessThan(0.8); expect(p.scale).toBe(1); });
   it('does not keep jumping up and down', () => { const p = new Pacer(); let was = p.scale, turns = 0; for (let t = 0; t < 240; t++) { run(p, 1, 20); if (p.scale !== was) turns++; was = p.scale; } expect(turns).toBeLessThan(14); });
   it('asks for a lower level when the smallest picture is still too slow', () => { const p = new Pacer(); run(p, 30, 10, 40); expect(p.scale).toBeCloseTo(0.6); expect(p.sink).toBe(true); });
+  it('notices when every single frame takes a third of a second or longer', () => { const p = new Pacer(); run(p, 40, 200, 350); expect(p.scale).toBeLessThan(0.8); expect(p.sink).toBe(true); });
+  it('does not try every step when the device is hopelessly slow', () => { const p = new Pacer(); let t = 0; while (!p.sink && t < 60) { p.add(0.6); t += 0.6; } expect(t).toBeLessThan(8.5); expect(p.fps).toBeLessThan(8); });
+  it('does not mind a map that loads in a few long steps', () => { const p = new Pacer(); run(p, 6, 6); for (const s of [0.9, 0.5, 1.4]) p.add(s); run(p, 6, 6); expect(p.scale).toBe(1); expect(p.sink).toBe(false); });
   it('ignores one hiccup and time in the background', () => { const p = new Pacer(); run(p, 6, 6); p.add(0.12); p.add(5); run(p, 6, 6); expect(p.scale).toBe(1); });
 });
 
+describe('getting back up after a choppy flight', () => {
+  const known = (more: Partial<Known> = {}): Known => ({ gpu: 'NVIDIA GeForce RTX 4090', test: -1, limit: 'low', slow: 1, lift: 0, playing: '', died: false, ...more });
+  it('tries one level more after a long smooth flight, but only one per flight', () => { let k = ease(known(), 'low', 'ultra'); expect(k.limit).toBe('medium'); k = ease(k, 'low', 'ultra'); expect(k.limit).toBe('medium'); });
+  it('is back at the first guess after a few smooth flights', () => { let k = known(), now: Level = 'low'; const seen: string[] = []; for (let i = 0; i < 4; i++) { k = ease(k, now, 'ultra'); now = k.limit || 'ultra'; seen.push(now); } expect(seen).toEqual(['medium', 'high', 'ultra', 'ultra']); expect(k.limit).toBe(''); });
+  it('leaves a device alone that was too slow twice', () => { expect(ease(known({ slow: 2 }), 'low', 'ultra').limit).toBe('low'); });
+  it('does not go back to a level that made the page die', () => { expect(ease(known({ died: true }), 'low', 'ultra').limit).toBe('low'); });
+});
+
 describe('after the page died', () => {
-  const known = (more: Partial<Known> = {}): Known => ({ gpu: 'Adreno (TM) 740', test: -1, limit: '', lift: 0, playing: '', died: false, ...more });
+  const known = (more: Partial<Known> = {}): Known => ({ gpu: 'Adreno (TM) 740', test: -1, limit: '', slow: 0, lift: 0, playing: '', died: false, ...more });
   it('changes nothing after a normal visit', () => { const k = known({ limit: 'medium' }); expect(wake(k)).toEqual(k); });
   it('goes one level down when the game was still on screen', () => { expect(wake(known({ playing: 'high' }))).toMatchObject({ limit: 'medium', died: true, playing: '' }); });
   it('goes further down when it dies again, but not below Low', () => {

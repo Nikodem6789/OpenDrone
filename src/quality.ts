@@ -35,12 +35,19 @@ export interface Known {
   gpu: string; test: number;
   /** The highest level that worked, once a flight has shown that a higher one does not. */
   limit: Level | '';
+  /** How many flights showed that. */
+  slow: number;
   /** 1 once a long smooth flight has shown that a guess was too careful. */
   lift: number;
   /** The level that is on screen now. Empty again as soon as the page is left the normal way. */
   playing: Level | '';
   /** The limit is there because the page died, not because it was choppy. */
   died: boolean;
+}
+/** After a long smooth flight at the level `now`: Auto may draw one level more next time, up to its `first` guess. A device that was too slow twice is left alone. */
+export function ease(k: Known, now: Level, first: Level): Known {
+  if (!k.limit || k.died || k.slow > 1 || LEVELS.indexOf(k.limit) > LEVELS.indexOf(now)) return k;
+  const up = LEVELS.indexOf(k.limit) + 1; return { ...k, limit: up >= LEVELS.indexOf(first) ? '' : LEVELS[up] };
 }
 /** Call at the start. If the last visit never ended the normal way, the page died, most likely because the level was too much for the device. Auto then draws less. */
 export function wake(k: Known): Known {
@@ -129,12 +136,13 @@ export class Pacer {
   sink = false;
   /** Seconds in a row at full resolution without a slow stretch: a sign that the next level might fit. */
   calm = 0;
-  private sum = 0; private n = 0; private late = 0; private rest = 1.5; private good = 0; private patience = 6; private raisedAt = -1e9; private time = 0; private slow = 0;
+  private sum = 0; private n = 0; private late = 0; private rest = 1.5; private good = 0; private patience = 6; private raisedAt = -1e9; private time = 0; private slow = 0; private long = 0;
   constructor(readonly floor = 0.6) {}
 
   /** Give it every frame's length in seconds. Returns true when the resolution should change. */
   add(dt: number): boolean {
-    if (dt <= 0 || dt > 0.3) return false; // the page was in the background, or a map was loading
+    if (dt <= 0 || dt > 3) return false; // the page was in the background
+    this.long = dt > 0.3 ? this.long + 1 : 0; if (this.long && this.long < 5) return false; // a few long frames are a map that loads, many are a device that is far too slow
     const ms = dt * 1000; this.time += dt; this.sum += ms; this.n++; if (ms > GOOD * 1.6) this.late++;
     if (this.sum < 900) return false;
     const mean = this.sum / this.n, late = this.late / this.n, span = this.sum / 1000; this.sum = this.n = this.late = 0; this.fps = 1000 / mean;
@@ -142,7 +150,7 @@ export class Pacer {
     if (mean > GOOD * 1.17 || late > 0.22) {
       this.good = this.calm = 0; if (++this.slow < 2 && mean < 30) return false; this.slow = 0; // one bad second can be a hiccup
       if (this.time - this.raisedAt < 8) this.patience = Math.min(180, this.patience * 2.5); // the last raise was too much, so wait longer before the next
-      if (this.scale <= this.floor + 0.001) { this.sink = true; return false; }
+      if (this.scale <= this.floor + 0.001 || (mean > 125 && this.scale < 1)) { this.sink = true; return false; } // under 8 pictures per second, resolution alone does not help
       this.scale = Math.max(this.floor, this.scale * (mean > 34 ? 0.72 : 0.86)); this.rest = 1.2; return true;
     }
     this.slow = 0; if (late > 0.06) { this.good = 0; return false; }
