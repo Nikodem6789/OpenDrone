@@ -230,6 +230,7 @@ describe.each(MAPS.map((m) => [m.name, m.id] as const))('map: %s', (_, id) => {
       expect(throughGap(g, { ...p(-1), y: y + 40 }, { ...p(1), y: y + 40 })).toBe(false);
     }
   }));
+  it('has stars only where there is room for a drone', use(() => { for (const [x, y, z] of L.MAP.spots ?? []) { const n = world.nearest([x, y, z]); expect(n ? n.d : 9, `star at ${x}, ${y}, ${z}, next to ${n?.label}`).toBeGreaterThan(L.MAP.tight ? 0.17 : 1); expect(y).toBeGreaterThan(terrain(x, z) + 0.3); } }));
   it('keeps trees and people out of buildings', use(() => {
     expect(trees.length).toBeGreaterThan(80); const b = makeBuildings();
     const inside = (x: number, z: number) => b.some((q) => Math.abs(x - q.x) < q.w / 2 && Math.abs(z - q.z) < q.d / 2);

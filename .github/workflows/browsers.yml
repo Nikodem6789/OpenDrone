@@ -6,6 +6,10 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+# Macs are scarce: a newer version takes the place of an older one that is still waiting.
+concurrency:
+  group: browsers
+  cancel-in-progress: true
 jobs:
   play:
     strategy:

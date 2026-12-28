@@ -179,7 +179,7 @@ export class Game {
     this.build(); this.told.clear(); this.nudged = -9; this.need = 0; this.wait = 0; this.replay = null; this.tape.clear(); this.damage = mended ?? intact(); this.showDamage(); this.rough = 0; this.failsafe = false; this.scrapes = 0;
     this.senses = new Senses(this.colliders, this.craft, settings.real && plan.mode === 'free');
     if (settings.region) this.region = region(settings.region);
-    this.atom = new Atom(this.isFpv ? undefined : (this.craft as GpsCraft)); this.atom.mode = this.beginner ? 'V' : 'N'; this.atom.free = !this.rulesOn && !this.beginner;
+    this.atom = new Atom(this.isFpv ? undefined : (this.craft as GpsCraft)); this.atom.mode = this.beginner || L.MAP.tight ? 'V' : 'N'; this.atom.free = !this.rulesOn && !this.beginner;
     this.atom.home.set(0, L.terrain(0, 0), 0); this.atom.pos.copy(this.atom.home);
     this.fpv = new Fpv(this.isFpv ? (this.craft as FpvCraft) : undefined); this.fpv.acro = plan.acro; this.fpv.stick = settings.rates; this.tricks = new TrickTracker(); this.inFrame = this.inTunnel = -1; this.close = 0; this.closeAt = -9; this.debris.forEach((d) => (d.mesh.visible = false)); this.fpv.reset(0, L.terrain(0, 0), 0);
     this.referee = new Referee(); this.violations = []; this.over = null; this.wreck = 0; this.paused = false; this.armed = false; this.unlock = 0; this.fallen = null; this.jolt = 0; this.lookDown = false; this.glance.set(0, 0); this.dead = false; this.power = new PowerLog();
@@ -443,7 +443,7 @@ export class Game {
     if (this.dead) this.drop(dt);
     else if (this.isFpv) {
       const low = this.fpv.real = this.input.low && this.fpv.acro; if (!this.fpv.flying && this.armed && (low ? this.fpv.wanted(this.sticks.throttle) > 10.2 : this.sticks.throttle > (this.input.low ? 0 : 0.5))) this.takeoff();
-      this.fpv.step(this.sticks, dt, this.wind.clone().add(this.gust), plan.drain, this.hurt, Math.max(0, p.y - ground));
+      this.fpv.step(this.calm(), dt, this.wind.clone().add(this.gust), plan.drain, this.hurt, Math.max(0, p.y - ground));
       // Past the edge of the training area the signal fades, so the drone is turned back gently.
       const r = Math.hypot(p.x, p.z), edge = this.rulesOn ? 620 : 900; if (r > edge) { this.fpv.vel.x -= (p.x / r) * (r - edge) * dt; this.fpv.vel.z -= (p.z / r) * (r - edge) * dt; }
     } else {
@@ -487,6 +487,8 @@ export class Game {
       else { p.y = ground + foot + 0.001; if (this.vel.y < 0) this.vel.y = 0; }
     }
   }
+  /** Indoors the Assisted mode leans and climbs less, as whoop pilots set theirs up. */
+  private calm(): Sticks { const s = this.sticks; return L.MAP.tight && !this.fpv.acro ? { ...s, pitch: s.pitch * 0.58, roll: s.roll * 0.58, throttle: s.throttle * 0.55 } : s; }
   /** Which side of the drone took the last hit: x right, z back. */
   private side = new T.Vector3();
   /** A small FPV drone survives light crashes. It tumbles to a stop, and you can flip it back over. False: this was too much for it. */

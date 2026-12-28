@@ -30,6 +30,6 @@ export const DAILY_XP = 200;
 /** The same challenge for everyone on the same date. */
 export function daily(now = new Date()): Daily {
   const day = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`, r = rng(+day.replaceAll('-', '')), pick = <V>(l: V[]) => l[Math.floor(r() * l.length)];
-  const mode = pick<Mode>(['race', 'tricks', 'stars']), map = pick(MAPS).id, craft = pick(CRAFTS.filter((c) => mode !== 'tricks' || c.kind === 'fpv')).id;
+  const mode = pick<Mode>(['race', 'tricks', 'stars']), map = pick(MAPS).id, craft = pick(CRAFTS.filter((c) => (mode !== 'tricks' || c.kind === 'fpv') && (map !== 'house' || c.size < 0.7))).id;
   return { day, mode, map, craft, done: stats.daily === day };
 }
