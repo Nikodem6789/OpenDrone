@@ -52,6 +52,7 @@ export class Repair {
     if (this.now < 0 && !this.over) for (const [k, b] of this.pads) { const v = this.bench.point(k); b.style.left = `${v.x * 100}%`; b.style.top = `${v.y * 100}%`; }
     this.g.draw(this.bench.scene, this.bench.camera, 0.95);
   }
+  bake() { this.bench.bake(this.g.renderer); }
   close() { this.off.abort(); this.el.remove(); this.bench.dispose(); quiet(); }
 
   private then(wait: number, f: () => void) { this.pause = wait; this.later = f; }

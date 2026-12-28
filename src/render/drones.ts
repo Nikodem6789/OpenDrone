@@ -3,6 +3,7 @@ import type { CraftId } from '../sim/craft';
 import { WORN, type Damage } from '../sim/damage';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import { canvasTexture } from './tools';
 
 const mat = (color: number, rough = 0.5, metal = 0, extra: T.MeshPhysicalMaterialParameters = {}) => new T.MeshPhysicalMaterial({ color, roughness: rough, metalness: metal, ...extra });
 const put = (parent: T.Object3D, g: T.BufferGeometry, m: T.Material) => { const o = new T.Mesh(g, m); o.castShadow = o.receiveShadow = true; parent.add(o); return o; };
@@ -53,11 +54,6 @@ function assemble(base: Omit<DroneModel, 'spin' | 'hurt' | 'bend' | 'hubs'>, joi
 export const bent = (health: number) => (1 - health) * 0.55;
 const four = (root: T.Group) => [0, 1, 2, 3].map(() => { const g = new T.Group(); root.add(g); return g; });
 
-function texture(w: number, h: number, draw: (g: CanvasRenderingContext2D) => void) {
-  const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d')!);
-  const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; t.anisotropy = 4; return t;
-}
-
 /** Twisted, tapered propeller blade lying along +x. */
 function blade(len: number, chord: number, sweep: number) {
   const n = 14, pos: number[] = [], idx: number[] = [];
@@ -69,7 +65,7 @@ function blade(len: number, chord: number, sweep: number) {
   const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals(); return g;
 }
 function props(at: P3[], r: number, count: number, m: T.Material, chord: number, tint: string) {
-  const disc = texture(128, 128, (g) => {
+  const disc = canvasTexture(128, 128, (g) => {
     const q = g.createRadialGradient(64, 64, 4, 64, 64, 63); q.addColorStop(0, `rgba(${tint},.1)`); q.addColorStop(0.75, `rgba(${tint},.5)`); q.addColorStop(0.95, `rgba(${tint},.75)`); q.addColorStop(1, `rgba(${tint},0)`);
     g.fillStyle = q; g.fillRect(0, 0, 128, 128);
     g.globalCompositeOperation = 'destination-out'; for (let i = 0; i < count * 2; i++) { g.fillStyle = 'rgba(0,0,0,.35)'; g.beginPath(); g.moveTo(64, 64); g.arc(64, 64, 64, (i / count) * Math.PI, (i / count) * Math.PI + 0.7); g.fill(); }
@@ -141,7 +137,7 @@ function folding(look: { shell: number; under: number; cam: 'single' | 'ball' | 
 /** Five-inch FPV quad: carbon frame, bare motors and strapped battery. The freestyle one also carries an action camera. */
 function carbonQuad(race: boolean, guards: boolean): DroneModel {
   const root = new T.Group(), corners = four(root);
-  const weave = texture(64, 64, (g) => { for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) { const q = (x + y) % 4 < 2; g.fillStyle = q ? '#3a3c41' : '#17181b'; g.fillRect(x * 8, y * 8, 8, 8); g.fillStyle = q ? '#4a4d52' : '#222327'; g.fillRect(x * 8 + (q ? 2 : 0), y * 8 + (q ? 0 : 2), q ? 2 : 8, q ? 8 : 2); } });
+  const weave = canvasTexture(64, 64, (g) => { for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) { const q = (x + y) % 4 < 2; g.fillStyle = q ? '#3a3c41' : '#17181b'; g.fillRect(x * 8, y * 8, 8, 8); g.fillStyle = q ? '#4a4d52' : '#222327'; g.fillRect(x * 8 + (q ? 2 : 0), y * 8 + (q ? 0 : 2), q ? 2 : 8, q ? 8 : 2); } });
   weave.wrapS = weave.wrapT = T.RepeatWrapping; weave.repeat.set(26, 26);
   const carbon = mat(0xffffff, 0.35, 0.2, { map: weave, clearcoat: 0.7, clearcoatRoughness: 0.25 }), red = mat(race ? 0x22d3b6 : 0xd8261c, 0.35, 0.75), black = mat(0x141518, 0.6), metal = mat(0x9298a0, 0.25, 0.95), tpu = mat(race ? 0xd6f02a : 0xff6a13, 0.65), board = mat(0x0d4a34, 0.5), gold = mat(0xd9a441, 0.3, 0.9);
   const lights = [new T.MeshStandardMaterial({ color: 0x200000, emissive: 0xff3020, emissiveIntensity: 3 })];
@@ -161,7 +157,7 @@ function carbonQuad(race: boolean, guards: boolean): DroneModel {
   for (const s of [-1, 1]) put(root, rbox(0.002, 0.021, 0.024, 0.0008, s * 0.0135, 0.0195, -0.066), carbon);
   const cam = new T.Group(); cam.position.set(0, 0.0205, -0.068); cam.rotation.x = 0.4; root.add(cam);
   put(cam, rbox(0.019, 0.019, 0.016, 0.0025), black); put(cam, new T.CylinderGeometry(0.0072, 0.0085, 0.011, 24).rotateX(-Math.PI / 2).translate(0, 0, -0.012), black); put(cam, new T.SphereGeometry(0.0078, 20, 10, 0, Math.PI * 2, 0, 1).rotateX(-Math.PI / 2).translate(0, 0, -0.0135), mat(0x1a0a2a, 0.02, 0.1, { clearcoat: 1, iridescence: 1 }));
-  const label = texture(256, 96, (g) => { g.fillStyle = '#111317'; g.fillRect(0, 0, 256, 96); g.fillStyle = '#ffd400'; g.fillRect(0, 0, 256, 13); g.fillRect(0, 83, 256, 13); g.fillStyle = '#fff'; g.font = 'italic 900 40px sans-serif'; g.fillText('6S', 24, 62); g.fillStyle = '#ffd400'; g.font = 'bold 19px sans-serif'; g.fillText('1300', 176, 46); g.fillText('22.2V', 176, 70); });
+  const label = canvasTexture(256, 96, (g) => { g.fillStyle = '#111317'; g.fillRect(0, 0, 256, 96); g.fillStyle = '#ffd400'; g.fillRect(0, 0, 256, 13); g.fillRect(0, 83, 256, 13); g.fillStyle = '#fff'; g.font = 'italic 900 40px sans-serif'; g.fillText('6S', 24, 62); g.fillStyle = '#ffd400'; g.font = 'bold 19px sans-serif'; g.fillText('1300', 176, 46); g.fillText('22.2V', 176, 70); });
   put(root, rbox(0.036, 0.031, 0.074, 0.003, 0, 0.0505, 0.014), mat(0xffffff, 0.45, 0, { map: label })); put(root, rbox(0.0385, 0.0335, 0.013, 0.003, 0, 0.0505, 0.012), black); put(root, rbox(0.012, 0.003, 0.0135, 0.001, 0, 0.0677, 0.012), red);
   put(root, rbox(0.0085, 0.013, 0.016, 0.002, 0.011, 0.034, 0.066), mat(0xf0c419, 0.5)); for (const s of [-1, 1]) put(root, new T.TorusGeometry(0.012, 0.0014, 8, 16, Math.PI).rotateY(Math.PI / 2).translate(0.009 + s * 0.002, 0.045, 0.056), s > 0 ? mat(0xc01818, 0.5) : black);
   if (!race) {

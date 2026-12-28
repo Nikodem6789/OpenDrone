@@ -6,9 +6,10 @@ export type V3 = [number, number, number];
 export const M = (color: number, rough = 0.9, extra: T.MeshStandardMaterialParameters = {}) => new T.MeshStandardMaterial({ color, roughness: rough, ...extra });
 export const box = (w: number, h: number, d: number, x = 0, y = 0, z = 0) => new T.BoxGeometry(w, h, d).translate(x, y, z);
 
+/** A picture painted once. The pixels are kept as plain data, because a browser empties its canvases as well when the graphics chip stops. */
 export function canvasTexture(w: number, h: number, draw: (g: CanvasRenderingContext2D) => void, repeat?: [number, number]) {
-  const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d')!);
-  const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; t.anisotropy = 4;
+  const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d', { willReadFrequently: true })!; draw(g);
+  const t = new T.Texture(g.getImageData(0, 0, w, h)); t.needsUpdate = true; t.colorSpace = T.SRGBColorSpace; t.anisotropy = 4; c.width = c.height = 0;
   if (repeat) { t.wrapS = t.wrapT = T.RepeatWrapping; t.repeat.set(...repeat); }
   return t;
 }

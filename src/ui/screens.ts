@@ -96,7 +96,7 @@ function graphicsPage(save: (f: () => void) => void): (Node | false)[] {
   const { device: d, guess: g } = device(), auto = DETAIL[pickLevel('auto')], note = h('p.fine'), now = h('p');
   const say = () => {
     const on = settings.graphics === 'auto'; now.replaceChildren(h('b', null, g.gpu), [d.cores && `${d.cores} processor cores`, d.memory && `${d.memory} GB memory or more`].filter(Boolean).map((t) => `, ${t}`).join(''));
-    note.textContent = on ? `Auto picked ${auto.name}. ${limited() ? 'An earlier flight was choppy at a higher level, so it stays here. ' : ''}While you fly it also lowers the resolution when frames take too long, and raises it again when there is room.` : `${DETAIL[settings.graphics as Level].blurb}. The level loads with your next flight.`;
+    note.textContent = on ? `Auto picked ${auto.name}. ${{ '': '', slow: 'An earlier flight was choppy at a higher level, so it stays here. ', died: 'The game stopped by itself at a higher level, so it stays here. ' }[limited()]}While you fly it also lowers the resolution when frames take too long, and raises it again when there is room.` : `${DETAIL[settings.graphics as Level].blurb}. The level loads with your next flight.`;
   }; say();
   return [h('h4', null, 'Your device'), now, row('Quality', segmented([['auto', 'Auto'], ...LEVELS.map((l) => [l, DETAIL[l].name])] as ['auto' | Level, string][], () => settings.graphics, (v) => { if (v === 'auto') forgetLimit(); save(() => (settings.graphics = v)); say(); })), note, row('Frames per second', toggle('Frames per second', () => settings.fps, (v) => save(() => (settings.fps = v))), 'Shows the speed of the picture while you fly')];
 }

@@ -7,10 +7,11 @@ import type { Damage } from '../sim/damage';
 import { rng } from '../sim/noise';
 import { craftModel, type DroneModel } from './drones';
 import { free } from './look';
+import { canvasTexture } from './tools';
 
 /** A place on the drone: a corner, the camera, or the body. */
 export type Spot = 0 | 1 | 2 | 3 | 'camera' | 'body';
-const canvas = (w: number, h: number, draw: (g: CanvasRenderingContext2D) => void) => { const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d')!); const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; t.anisotropy = 8; return t; };
+const canvas = (w: number, h: number, draw: (g: CanvasRenderingContext2D) => void) => Object.assign(canvasTexture(w, h, draw), { anisotropy: 8 });
 const MAT = [0.62, 0.44];
 
 /** A cutting mat with a grid of one centimetre, so you can see how big the drone really is. */
@@ -31,10 +32,10 @@ export class Bench {
   readonly scene = new T.Scene(); readonly camera = new T.PerspectiveCamera(36, 16 / 9, 0.02, 12); readonly model: DroneModel;
   private stand = new T.Group(); private driver = new T.Group(); private arrow = new T.Group(); private span: number;
   private yaw = 0.7; private pitch = 0.72; private dist = 1; private aim = new T.Vector3(); private want = { yaw: 0.7, pitch: 0.72, dist: 1, aim: new T.Vector3() }; private first = true;
-  private at: Spot | 'all' = 'all'; private work: { corner: number; turn: number; press: number } | null = null; private speed = [0, 0, 0, 0]; private env: { texture: T.Texture; dispose(): void }; private made: { dispose(): void }[] = [];
+  private at: Spot | 'all' = 'all'; private work: { corner: number; turn: number; press: number } | null = null; private speed = [0, 0, 0, 0]; private env: { texture: T.Texture; dispose(): void } | null = null; private made: { dispose(): void }[] = [];
 
   constructor(r: T.WebGLRenderer, craft: Craft, paint: number | null, guards: boolean, shadow: number) {
-    const s = this.scene, keep = <X extends { dispose(): void }>(x: X) => { this.made.push(x); return x; }, pm = new T.PMREMGenerator(r), room = new RoomEnvironment(); this.env = pm.fromScene(room, 0.03); pm.dispose(); room.dispose(); s.environment = this.env.texture; s.environmentIntensity = 0.42; s.background = new T.Color(0x0a1024);
+    const s = this.scene, keep = <X extends { dispose(): void }>(x: X) => { this.made.push(x); return x; }; this.bake(r); s.environmentIntensity = 0.42; s.background = new T.Color(0x0a1024);
     const std = (color: number, roughness = 0.5, metalness = 0, more: T.MeshStandardMaterialParameters = {}) => keep(new T.MeshStandardMaterial({ color, roughness, metalness, ...more }));
     const add = (g: T.BufferGeometry, m: T.Material, p: T.Object3D = s) => { keep(g); const o = new T.Mesh(g, m); o.castShadow = o.receiveShadow = true; p.add(o); return o; };
     add(new T.PlaneGeometry(3.2, 2.2).rotateX(-Math.PI / 2).translate(0, -0.0031, -0.2), std(0xffffff, 0.62, 0, { map: keep(woodTexture()) })).castShadow = false;
@@ -98,7 +99,9 @@ export class Bench {
   }
   /** lift: how far the drone moves up on the picture, to make room for the panel below. */
   size(w: number, h: number, side: number, lift: number) { const c = this.camera; c.aspect = w / h; c.setViewOffset(w, h, side * w, lift * h, w, h); c.updateProjectionMatrix(); this.look(this.at); }
+  /** The reflections of the room. Needed again when the graphics chip has lost its memory. */
+  bake(r: T.WebGLRenderer) { const pm = new T.PMREMGenerator(r), room = new RoomEnvironment(); this.env = pm.fromScene(room, 0.03); pm.dispose(); room.dispose(); this.scene.environment = this.env.texture; }
   dispose() {
-    this.env.dispose(); this.made.forEach((o) => o.dispose()); free(this.model.root);
+    this.env?.dispose(); this.made.forEach((o) => o.dispose()); free(this.model.root);
   }
 }

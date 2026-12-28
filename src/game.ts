@@ -23,7 +23,7 @@ import { DAILY_XP, GHOST_SIZE, GHOST_STEP, addXp, bestOf, daily, level, loadGhos
 import { F, Tape, type ReplayCam } from './replay';
 import { Stage } from './render/stage';
 import { DETAIL, LEVELS, Pacer, type Detail, type Level } from './quality';
-import { pickLevel, rememberLimit, tryHigher } from './device';
+import { pickLevel, playing, rememberLimit, tryHigher } from './device';
 import { mix, sfx, speak } from './audio';
 import { settings, stats, saveStats } from './store';
 import type { Input } from './input';
@@ -87,20 +87,25 @@ export class Game {
   onMap: () => void = () => {};
   onCool: () => void = () => {};
   onSplit: (text: string, ahead: boolean) => void = () => {};
+  /** The graphics chip has lost everything (true), or is back and the picture is whole again (false). */
+  onChip: (gone: boolean) => void = () => {}; private losses = 0;
 
   constructor(readonly canvas: HTMLCanvasElement, private input: Input) {
-    this.quality = pickLevel(settings.graphics); this.detail = DETAIL[this.quality]; const smooth = this.detail.samples > 0 && !this.detail.effects;
+    this.quality = pickLevel(settings.graphics); playing(this.quality); this.detail = DETAIL[this.quality]; const smooth = this.detail.samples > 0 && !this.detail.effects;
     this.renderer = new T.WebGLRenderer({ canvas, antialias: smooth, powerPreference: 'high-performance' }); this.stage = new Stage(this.renderer, smooth);
     this.renderer.toneMapping = T.ACESFilmicToneMapping; this.renderer.shadowMap.type = T.PCFShadowMap;
     const g = new T.BoxGeometry(0.03, 0.006, 0.05), m = new T.MeshStandardMaterial({ color: 0x24272b, roughness: 0.6 });
     for (let i = 0; i < 12; i++) { const mesh = new T.Mesh(g, m); mesh.castShadow = true; mesh.visible = false; mesh.scale.setScalar(0.5 + (i % 4) * 0.35); this.debris.push({ mesh, v: new T.Vector3() }); }
+    // Once can be bad luck. Losing it again in the middle of a flight means that this is too much for the chip.
+    canvas.addEventListener('webglcontextlost', () => { if (!document.hidden && ++this.losses > 1) rememberLimit(LEVELS[Math.max(0, LEVELS.indexOf(this.quality) - 1)]); this.onChip(true); });
+    canvas.addEventListener('webglcontextrestored', () => { this.view.bake(this.renderer); this.onChip(false); });
     this.reset();
   }
 
   /** Builds the chosen map and drone. Nothing happens if they are already there. */
   private build() {
     if (this.needsLoad()) {
-      this.quality = pickLevel(settings.graphics); this.detail = DETAIL[this.quality]; this.pacer.reset(); this.renderer.shadowMap.enabled = this.detail.shadow > 0; this.resize(this.size[0], this.size[1]);
+      this.quality = pickLevel(settings.graphics); playing(this.quality); this.detail = DETAIL[this.quality]; this.pacer.reset(); this.renderer.shadowMap.enabled = this.detail.shadow > 0; this.resize(this.size[0], this.size[1]);
       L.loadMap(settings.map); this.loaded = `${settings.map}.${this.quality}`;
       this.buildings = L.makeBuildings(); this.trees = L.makeTrees(); this.people = L.makePeople(); this.colliders = new ColliderWorld(this.buildings, this.trees);
       if (this.view) { for (const o of [this.model?.root, this.ghostModel, ...this.debris.map((d) => d.mesh)]) o?.removeFromParent(); this.view.dispose(); }
@@ -542,7 +547,7 @@ export class Game {
     if (this.keepSize) return; const auto = settings.graphics === 'auto', i = LEVELS.indexOf(this.quality);
     if (this.pacer.add(real)) this.resize(this.size[0], this.size[1]);
     if (auto && this.pacer.calm > 50) tryHigher();
-    if (auto && this.pacer.sink && i > 0) { const next = LEVELS[i - 1]; rememberLimit(next); this.view.lighten(DETAIL[next]); this.detail = { ...DETAIL[next], shadow: this.detail.shadow, world: this.detail.world }; this.quality = next; this.pacer.reset(0.85); this.resize(this.size[0], this.size[1]); }
+    if (auto && this.pacer.sink && i > 0) { const next = LEVELS[i - 1]; rememberLimit(next); this.view.lighten(DETAIL[next]); this.detail = { ...DETAIL[next], shadow: this.detail.shadow, world: this.detail.world }; this.quality = next; playing(next); this.pacer.reset(0.85); this.resize(this.size[0], this.size[1]); }
   }
   /** On devices without sharp shadows a soft spot shows where the drone is above the ground. */
   private spot() {

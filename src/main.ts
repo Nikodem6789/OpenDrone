@@ -22,14 +22,15 @@ import { myCraft } from './garage';
 
 const app = document.getElementById('app')!;
 const loading = h('div.loading', null, 'Getting ready…'); app.append(loading);
+const stop = (why: string) => loading.replaceChildren(h('p', null, why), h('button', { onclick: () => location.reload() }, 'Load the game again'));
 
 function start() {
   const canvas = h<'canvas'>('canvas.view'), input = new Input();
   let game: Game;
   try { game = new Game(canvas, input); }
-  catch (e) { console.error(e); loading.textContent = 'This browser cannot show 3D graphics. Turn on hardware acceleration (WebGL), or try another browser.'; return; }
-  const map = new MiniMap(), panels = h('div.panels'); S.setHost(panels);
-  map.build(game.buildings, game.trees); game.onMap = () => map.build(game.buildings, game.trees);
+  catch (e) { console.error(e); stop('This browser is not showing 3D graphics. Turn on hardware acceleration (WebGL) in its settings, or wait two minutes if it just stopped.'); return; }
+  const map = new MiniMap(), panels = h('div.panels'), drawMap = () => map.build(game.buildings, game.trees); S.setHost(panels);
+  drawMap(); game.onMap = drawMap;
   /** stale: the home screen shows an older choice of drone or map. */
   let flying = false, stale = true;
 
@@ -55,7 +56,8 @@ function start() {
   let closeEnd = false;
   /** Building another map takes a moment, so say so first. */
   const load = (then: () => void) => { loading.classList.add('soft'); loading.textContent = `Loading ${mapDef(settings.map).name}…`; app.append(loading); requestAnimationFrame(() => setTimeout(() => { then(); loading.remove(); }, 30)); };
-  const begin = () => { hud.closeReplay(true); game.reset(); map.setRegion(game.rulesOn ? game.region : null); game.running = true; app.dataset.screen = 'flight'; hud.begin(); resize(); resume(); sfx('plug'); };
+  const zones = () => map.setRegion(game.rulesOn ? game.region : null);
+  const begin = () => { hud.closeReplay(true); game.reset(); zones(); game.running = true; app.dataset.screen = 'flight'; hud.begin(); resize(); resume(); sfx('plug'); };
   const replay = () => { if (!flying || game.replay) return; if (!game.over) pause(); else input.enabled = false; S.closePanel(true); hud.replay(); };
   const replayed = () => { if (!flying) return; if (game.over) { if (closeEnd) S.endPanel(nav, game.over, game, replay); } else if (game.airborne) { pause(); S.pausePanel(nav, resume, replay); } else resume(); };
   /** The workbench takes over the picture until the drone is mended or you walk away. */
@@ -109,7 +111,15 @@ function start() {
   };
   input.onSource = () => { app.classList.toggle('pad', input.source === 'pad'); hud.sync(); };
   onSfx((n, k) => input.feel(n, k));
-  document.addEventListener('visibilitychange', () => { if (document.hidden && flying && !bench && !game.over && !game.replay && !S.isOpen()) { pause(); quiet(); S.pausePanel(nav, resume, replay); } });
+  const away = () => { if (flying && !bench && !game.over && !game.replay && !S.isOpen()) { pause(); quiet(); S.pausePanel(nav, resume, replay); } };
+  document.addEventListener('visibilitychange', () => { if (document.hidden) away(); });
+  // Phones empty the graphics chip when they need its memory, mostly while another app is in front. The browser brings it back, usually within a second.
+  let stuck = 0;
+  game.onChip = (gone) => {
+    clearTimeout(stuck); if (!gone) { loading.remove(); drawMap(); zones(); bench?.bake(); return; }
+    away(); loading.classList.add('soft'); loading.textContent = 'Getting the picture back…'; app.append(loading);
+    stuck = window.setTimeout(stop, 8000, 'The graphics chip has stopped.');
+  };
 
   const regionL = h('span'), challenge = h('button.daily'), meL = h('span'), count = h('span'), name = h('h2.name'), facts = h('div.facts'), modes = h('div.modes', { role: 'group', 'aria-label': 'Game' }), worldL = h('p'), worlds = h('div', { role: 'group', 'aria-label': 'Map' });
   const label = () => {

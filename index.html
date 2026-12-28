@@ -8,6 +8,25 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="description" content="Fly camera drones and FPV drones in your browser. Race, do tricks, or learn the real rules.">
 <title>OpenDrone: drone flight simulator</title>
+<script>
+// Says why when the game cannot start, instead of leaving an empty page. Plain old JavaScript on purpose: this has to run where the game does not.
+(function () {
+  function sorry(title, text) {
+    var app = document.getElementById('app'), box = document.createElement('div'), b = document.createElement('button');
+    if (!app || document.querySelector('.home, .sorry')) return;
+    box.className = 'sorry'; box.setAttribute('role', 'alert'); box.style.cssText = 'position:fixed;z-index:99;top:0;right:0;bottom:0;left:0;padding:15vh 24px 24px;text-align:center;font:17px/1.5 sans-serif;color:#fff;background:#16224f;-webkit-user-select:text;user-select:text';
+    box.innerHTML = '<h1 style="margin:0 0 12px;font-size:26px"></h1><p style="max-width:32em;margin:0 auto 22px"></p>'; box.children[0].textContent = title; box.children[1].textContent = text;
+    b.textContent = 'Try again'; b.style.cssText = 'min-height:48px;padding:0 28px;border:0;border-radius:24px;font:bold 17px sans-serif;color:#16224f;background:#ffc928'; b.onclick = function () { location.reload(); };
+    box.appendChild(b); app.appendChild(box);
+  }
+  function old() { sorry('This browser is too old for OpenDrone', 'Update your browser, then open the game again. On an Android phone, update Chrome and Android System WebView in the Play Store.'); }
+  addEventListener('error', function (e) {
+    if (e.target && e.target !== window) { if (/^(SCRIPT|LINK)$/.test(e.target.tagName)) sorry('OpenDrone did not load completely', 'Check your internet connection, then try again.'); }
+    else if (/SyntaxError/.test(e.message)) old(); else sorry('OpenDrone could not start', 'Something went wrong: ' + e.message);
+  }, true);
+  if (!('noModule' in document.createElement('script'))) addEventListener('load', old);
+})();
+</script>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%2316224f'/%3E%3Cg transform='translate(4 4)' fill='none' stroke='%23ffc928' stroke-width='3.2' stroke-linecap='round'%3E%3Cpath d='M14.6 3.4a9 9 0 016 6M20.6 14.6a9 9 0 01-6 6M9.4 20.600a9 9 0 01-6-6M3.400 9.400a9 9 0 016-6'/%3E%3Ccircle cx='12' cy='12' r='3' fill='%23fff' stroke='none'/%3E%3C/g%3E%3C/svg%3E">
 </head>
 <body>

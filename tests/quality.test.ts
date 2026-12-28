@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DETAIL, LEVELS, Pacer, gpuScore, guess, shortName, type Device } from '../src/quality';
+import { DETAIL, LEVELS, Pacer, gpuScore, guess, shortName, wake, type Device, type Known } from '../src/quality';
 
 const phone = (gpu: string, more: Partial<Device> = {}): Device => ({ gpu, cores: 8, memory: 8, touch: true, side: 412, ...more });
 const desk = (gpu: string, more: Partial<Device> = {}): Device => ({ gpu, cores: 8, memory: 8, touch: false, side: 1080, ...more });
@@ -37,4 +37,15 @@ describe('keeping it smooth', () => {
   it('does not keep jumping up and down', () => { const p = new Pacer(); let was = p.scale, turns = 0; for (let t = 0; t < 240; t++) { run(p, 1, 20); if (p.scale !== was) turns++; was = p.scale; } expect(turns).toBeLessThan(14); });
   it('asks for a lower level when the smallest picture is still too slow', () => { const p = new Pacer(); run(p, 30, 10, 40); expect(p.scale).toBeCloseTo(0.6); expect(p.sink).toBe(true); });
   it('ignores one hiccup and time in the background', () => { const p = new Pacer(); run(p, 6, 6); p.add(0.12); p.add(5); run(p, 6, 6); expect(p.scale).toBe(1); });
+});
+
+describe('after the page died', () => {
+  const known = (more: Partial<Known> = {}): Known => ({ gpu: 'Adreno (TM) 740', test: -1, limit: '', lift: 0, playing: '', died: false, ...more });
+  it('changes nothing after a normal visit', () => { const k = known({ limit: 'medium' }); expect(wake(k)).toEqual(k); });
+  it('goes one level down when the game was still on screen', () => { expect(wake(known({ playing: 'high' }))).toMatchObject({ limit: 'medium', died: true, playing: '' }); });
+  it('goes further down when it dies again, but not below Low', () => {
+    let k = known({ playing: 'high' }); const seen: string[] = []; for (let i = 0; i < 4; i++) { k = wake(k); seen.push(k.limit); k = { ...k, playing: k.limit }; } expect(seen).toEqual(['medium', 'low', 'low', 'low']);
+  });
+  it('keeps a lower limit from an earlier choppy flight', () => { expect(wake(known({ playing: 'ultra', limit: 'low' }))).toMatchObject({ limit: 'low' }); });
+  it('does not try a higher level any more', () => { expect(wake(known({ playing: 'medium', lift: 1 })).lift).toBe(0); });
 });

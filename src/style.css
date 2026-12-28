@@ -9,8 +9,8 @@ body { background: var(--deep); color: #fff; font: 14px/1.45 Archivo, "Segoe UI"
 button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; touch-action: manipulation; } input { font: inherit; }
 :focus { outline: none; } :focus-visible { outline: 3px solid var(--go); outline-offset: 2px; } .panel :focus-visible, .pop :focus-visible { outline-color: var(--link); }
 svg { width: 1em; height: 1em; display: block; } .i { display: inline-flex; flex: none; }
-.loading { position: absolute; z-index: 20; inset: 0; display: grid; place-content: center; padding: 24px; text-align: center; font-size: 17px; font-weight: 600; background: var(--deep); }
-.loading.soft { inset: auto; left: 50%; top: 50%; transform: translate(-50%, -50%); padding: 12px 22px; border-radius: 30px; }
+.loading { position: absolute; z-index: 20; inset: 0; display: grid; place-content: center; justify-items: center; gap: 12px; padding: 24px; text-align: center; font-size: 17px; font-weight: 600; background: var(--deep); }
+.loading.soft { inset: auto; left: 50%; top: 50%; transform: translate(-50%, -50%); padding: 12px 22px; border-radius: 30px; } .loading p { max-width: 34em; } .loading button { min-height: 44px; padding: 0 20px; border-radius: 22px; font-weight: 700; background: var(--go); color: var(--ink); }
 
 /* Home: the real world with your drone in it */
 #app[data-screen=flight] .home, #app[data-screen=home] .feed > :not(.view) { display: none !important; } #app[data-screen=home] .flight { pointer-events: none; }

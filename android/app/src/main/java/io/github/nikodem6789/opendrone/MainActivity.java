@@ -2,6 +2,7 @@ package io.github.nikodem6789.opendrone;
 
 import android.annotation.SuppressLint;
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.Intent;
 import android.net.ConnectivityManager;
 import android.net.NetworkCapabilities;
@@ -10,6 +11,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.util.Log;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
@@ -40,6 +42,11 @@ public class MainActivity extends Activity {
     private WebView web;
     private Pads pads;
     private volatile boolean offline;
+    /** gone: the page has stopped by itself and has to be started again. */
+    private boolean visible, gone;
+    /** How often that happened in a row. Static, because every new start makes a new activity. */
+    private static int stops;
+    private static long lastStop;
     private final Runnable giveUp = () -> started(ok -> { if (!ok) playOffline("The website is not answering. Playing the saved copy"); });
 
     @Override
@@ -111,12 +118,33 @@ public class MainActivity extends Activity {
             if (r.isForMainFrame()) playOffline("The website is not answering. Playing the saved copy");
         }
 
-        /** Android can stop the page to free memory. Start again instead of closing. */
+        /** Android stops the page when it needs the memory, and the page can crash. In the background it waits until you come back. */
         @Override
         public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
-            recreate();
+            Log.w(TAG, detail.didCrash() ? "The page crashed" : "Android stopped the page to free memory");
+            gone = true;
+            if (visible) startAgain();
             return true;
         }
+    }
+
+    /** The game draws less after a crash, so a new start usually helps. If it does not, say so instead of trying forever. */
+    private void startAgain() {
+        long now = SystemClock.elapsedRealtime();
+        stops = now - lastStop < 120_000 ? stops + 1 : 1;
+        lastStop = now;
+        if (stops < 4) {
+            recreate();
+            return;
+        }
+        main.removeCallbacks(giveUp);
+        web.destroy();
+        web = buildWebView();
+        gone = false;
+        setContentView(web);
+        new AlertDialog.Builder(this).setTitle("OpenDrone keeps stopping").setCancelable(false)
+            .setMessage("Close other apps or restart the phone. If it still happens, update Chrome and Android System WebView in the Play Store.")
+            .setPositiveButton("Try again", (d, w) -> { stops = 0; recreate(); }).setNegativeButton("Close", (d, w) -> { stops = 0; finish(); }).show();
     }
 
     private void playOffline(String why) {
@@ -200,14 +228,17 @@ public class MainActivity extends Activity {
     @Override
     protected void onPause() {
         super.onPause();
+        visible = false;
         pads.release();
-        web.onPause();
+        if (!gone) web.onPause();
     }
 
     @Override
     protected void onResume() {
         super.onResume();
-        web.onResume();
+        visible = true;
+        if (gone) startAgain();
+        else web.onResume();
     }
 
     @Override

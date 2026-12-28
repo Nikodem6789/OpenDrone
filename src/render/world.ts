@@ -34,7 +34,7 @@ export class WorldView {
   readonly planes: PlaneView; private field: Airport | null = null;
   private beacons: T.Mesh[] = [];
   private gates: T.Mesh[] = [];
-  private sky!: T.Mesh; private mirror!: { texture: T.Texture; dispose(): void }; private puffs: CloudView; private lamps: T.MeshStandardMaterial | null = null;
+  private sky!: T.Mesh; private mirror: { texture: T.Texture; dispose(): void } | null = null; private puffs: CloudView; private lamps: T.MeshStandardMaterial | null = null;
   private trees: Trees; private far: FarShade; private grass: Grass | null = null; private flakes: Flakes | null = null;
   private course = new T.Group(); private hoops: T.Mesh[] = []; private stars: T.InstancedMesh | null = null;
   private sunDir = new T.Vector3(...L.MAP.look.sunDir).normalize();
@@ -49,7 +49,7 @@ export class WorldView {
     this.sun.shadow.bias = -0.0006; this.sun.shadow.normalBias = 0.12 + d.reach * 0.0016; this.sun.shadow.radius = d.shadow > 3000 ? 1.6 : 1.1; s.add(this.sun, this.sun.target);
 
     const add = (g: T.BufferGeometry | T.BufferGeometry[], m: T.Material, cast = true) => this.mesh(g, m, cast);
-    this.buildSky(); this.buildReflections(renderer);
+    this.buildSky();
     const land = buildLand(d.surface); s.add(...land.land, land.far); if (land.water) s.add(land.water);
     this.buildRoads(); this.lamps = buildBuildings(buildings, add); this.trees = new Trees(trees, d.samples > 0, d.trees, d.surface ? 215 : 300); s.add(this.trees.root);
     this.buildObstacles(); this.buildSites(); this.buildPeople(); s.add(this.zones, this.course);
@@ -64,8 +64,10 @@ export class WorldView {
 
     const soft = canvasTexture(64, 64, (g) => { const q = g.createRadialGradient(32, 32, 2, 32, 32, 32); q.addColorStop(0, 'rgba(0,0,0,.75)'); q.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = q; g.fillRect(0, 0, 64, 64); });
     this.blob = new T.Mesh(new T.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), lay(new T.MeshBasicMaterial({ map: soft, transparent: true, depthWrite: false }), 8)); this.blob.visible = false; this.blob.userData.moves = true; s.add(this.blob);
-    this.finish(s); this.far = new FarShade(d.world); noShade(); this.far.draw(renderer, s, this.sunDir, L.MAP.sea ? 420 : 760);
+    this.finish(s); this.far = new FarShade(d.world); this.bake(renderer);
   }
+  /** Draws what is drawn only once: the reflections and the shadows of the map. Needed again when the graphics chip has lost its memory. */
+  bake(renderer: T.WebGLRenderer) { this.buildReflections(renderer); noShade(); this.far.draw(renderer, this.scene, this.sunDir, L.MAP.sea ? 420 : 760); }
   /** Gives every material the shared light and haze. Weak devices also get a simpler kind of material. */
   finish(root: T.Object3D) {
     const plain = new Map<T.Material, T.Material>(), simple = this.detail.surface === 0;
@@ -338,7 +340,7 @@ export class WorldView {
   }
   /** Frees the graphics memory when you move to another map. */
   dispose() {
-    free(this.scene); this.planes.dispose(); this.puffs.dispose(); look.cloudMap.value.dispose(); this.far.dispose(); this.mirror.dispose(); this.sun.shadow.dispose();
+    free(this.scene); this.planes.dispose(); this.puffs.dispose(); look.cloudMap.value.dispose(); this.far.dispose(); this.mirror?.dispose(); this.sun.shadow.dispose();
   }
   /** Draws less without building the map again: for when a flight turns out to be too much for the device. */
   lighten(d: Detail) { this.trees.setReach(d.trees); this.puffs.thin(Math.min(1, d.clouds / this.detail.clouds)); this.grass?.thin(d.grass); this.flakes?.thin(d.flakes); }

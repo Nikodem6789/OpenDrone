@@ -30,6 +30,24 @@ export const DETAIL: Record<Level, Detail> = {
   ultra: { name: 'Ultra', blurb: 'Gaming computers', ratio: 2, pixels: 6.5e6, samples: 4, shadow: 4096, reach: 95, world: 4096, soft: true, grass: 11000, clouds: 1, trees: 190, surface: 2, effects: 2, flakes: 1600 },
 };
 
+/** What is remembered about the device between visits. */
+export interface Known {
+  gpu: string; test: number;
+  /** The highest level that worked, once a flight has shown that a higher one does not. */
+  limit: Level | '';
+  /** 1 once a long smooth flight has shown that a guess was too careful. */
+  lift: number;
+  /** The level that is on screen now. Empty again as soon as the page is left the normal way. */
+  playing: Level | '';
+  /** The limit is there because the page died, not because it was choppy. */
+  died: boolean;
+}
+/** Call at the start. If the last visit never ended the normal way, the page died, most likely because the level was too much for the device. Auto then draws less. */
+export function wake(k: Known): Known {
+  if (!k.playing) return k; const down = Math.max(0, LEVELS.indexOf(k.playing) - 1), was = k.limit ? LEVELS.indexOf(k.limit) : 9;
+  return { ...k, playing: '', lift: 0, died: true, limit: LEVELS[Math.min(down, was)] };
+}
+
 /** What the browser tells about the device. */
 export interface Device { gpu: string; cores: number; /** GB, 0 when the browser does not say. */ memory: number; touch: boolean; /** Shorter side of the screen in points. */ side: number }
 export interface Guess { level: Level; score: number; /** The name to show, tidied up. */ gpu: string; /** False when the name says nothing about the speed, so a quick test should decide. */ sure: boolean }

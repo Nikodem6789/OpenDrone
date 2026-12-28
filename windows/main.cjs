@@ -60,7 +60,14 @@ function open() {
   web.on('did-fail-load', (_e, code, text, _url, main) => { if (main && code !== -3) playOffline(`No internet (${text}). Playing the saved copy`); });
   web.on('did-navigate', (_e, _url, status) => { if (status >= 400) playOffline(`The website answered ${status}. Playing the saved copy`); });
   web.on('did-finish-load', () => { if (full && last.full) { last.full = false; void run('document.documentElement.requestFullscreen()'); } });
-  web.on('render-process-gone', (_e, why) => { console.log(`The page stopped: ${why.reason}`); if (why.reason !== 'clean-exit' && !win.isDestroyed()) web.reload(); });
+  // The game draws less after a crash, so a new start usually helps. If it does not, say so instead of trying forever.
+  let stops = 0, lastStop = 0;
+  web.on('render-process-gone', async (_e, why) => {
+    console.log(`The page stopped: ${why.reason}`); if (why.reason === 'clean-exit' || win.isDestroyed()) return;
+    stops = Date.now() - lastStop < 120000 ? stops + 1 : 1; lastStop = Date.now(); if (stops < 4) { web.reload(); return; }
+    const { response } = await dialog.showMessageBox(win, { type: 'error', title: 'OpenDrone', message: 'OpenDrone keeps stopping', detail: 'Close other programs or restart the computer. If it still happens, update the driver of your graphics card.', buttons: ['Try again', 'Close'], cancelId: 1, noLink: true });
+    if (response === 1) app.quit(); else { stops = 0; web.reload(); }
+  });
   if (CHECK) { win.show(); void require('./check.cjs')(win, CHECK, () => offline); }
 
   if (OFFLINE || !net.isOnline()) { playOffline('No internet. Playing the saved copy'); return; }
