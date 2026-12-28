@@ -1,0 +1,37 @@
+name: Safari and Firefox
+# Plays the game in the two browsers that draw and sound differently from Chrome.
+on:
+  push:
+    paths: ['src/**', 'index.html', 'package-lock.json', 'tests/browsers.cjs', '.github/workflows/browsers.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  play:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { browser: safari, on: macos-latest }
+          - { browser: firefox, on: ubuntu-latest }
+    name: ${{ matrix.browser }}
+    runs-on: ${{ matrix.on }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm run build
+      - run: sudo safaridriver --enable
+        if: matrix.browser == 'safari'
+      - run: |
+          npx vite preview --port 4173 > server.txt 2>&1 &
+          sleep 3
+          node tests/browsers.cjs ${{ matrix.browser }} http://localhost:4173/ check
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: check-${{ matrix.browser }}
+          path: check
