@@ -75,6 +75,8 @@ export class Fpv {
     this.yaw = this.heading; this.pos.y = y; this.vel.set(0, 0, 0); this.q.setFromAxisAngle(UP, -this.yaw);
     this.still(); this.flying = false; this.thrust = this.spin = this.gas = 0;
   }
+  /** Turns it to a heading, level. */
+  face(a: number) { this.yaw = a; this.q.setFromAxisAngle(UP, -a); this.still(); }
   /** Puts the drone the right way up, keeping its heading. */
   level() { this.yaw = this.heading; this.q.setFromAxisAngle(UP, -this.yaw); this.turn.set(0, 0, 0); this.push.set(0, 0, 0); this.flipping = null; }
   /** One-button flip: a hop, a full turn, then the drone is yours again. Press again near the end for a double. */

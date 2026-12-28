@@ -3,12 +3,13 @@ import type { Flip } from './sim/fpv';
 import { local } from './ui/dom';
 import { craftOf } from './sim/craft';
 import { settings, touch as touchScreen } from './store';
+import { plan } from './plan';
 import { Pads, isOn } from './pads';
 import { Tilt } from './tilt';
 import type { Sfx } from './audio';
 import type { Way } from './ui/focus';
 
-const fpv = () => craftOf(settings.craft).kind === 'fpv';
+const fpv = () => craftOf(plan.craft).kind === 'fpv';
 /** What a device has without any controller. */
 const REST = touchScreen ? 'touch' : 'keys';
 

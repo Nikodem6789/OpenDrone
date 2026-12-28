@@ -19,6 +19,9 @@ import * as S from './ui/screens';
 import { workshop } from './ui/workshop';
 import { Repair } from './ui/repair';
 import { myCraft } from './garage';
+import { plan } from './plan';
+import { careerPanel } from './ui/career';
+import { starsTotal } from './career';
 
 const app = document.getElementById('app')!;
 const loading = h('div.loading', null, 'Getting ready…'); app.append(loading);
@@ -55,7 +58,7 @@ function start() {
   const pause = () => { game.paused = true; input.enabled = false; input.release(); hud.close(); };
   let closeEnd = false;
   /** Building another map takes a moment, so say so first. */
-  const load = (then: () => void) => { loading.classList.add('soft'); loading.textContent = `Loading ${mapDef(settings.map).name}…`; app.append(loading); requestAnimationFrame(() => setTimeout(() => { then(); loading.remove(); }, 30)); };
+  const load = (then: () => void) => { loading.classList.add('soft'); loading.textContent = `Loading ${mapDef(plan.map).name}…`; app.append(loading); requestAnimationFrame(() => setTimeout(() => { then(); loading.remove(); }, 30)); };
   const zones = () => map.setRegion(game.rulesOn ? game.region : null);
   const begin = () => { hud.closeReplay(true); game.reset(); zones(); game.running = true; app.dataset.screen = 'flight'; hud.begin(); resize(); resume(); sfx('plug'); };
   const replay = () => { if (!flying || game.replay) return; if (!game.over) pause(); else input.enabled = false; S.closePanel(true); hud.replay(); };
@@ -82,7 +85,8 @@ function start() {
     repair() { openBench(false); },
     workshop() { if (flying) nav.home(); workshop(nav); },
     closed() { if (flying && game.over && closeEnd) S.endPanel(nav, game.over, game, replay); },
-    home() { flying = false; stale = true; game.running = false; input.enabled = false; hud.leave(); quiet(); app.dataset.screen = 'home'; label(); },
+    career() { careerPanel(nav); },
+    home() { plan.event = null; flying = false; stale = true; game.running = false; input.enabled = false; hud.leave(); quiet(); app.dataset.screen = 'home'; label(); },
     changed() { stale = true; theme(); arrange(); rotation(); label(); hud.sync(); },
   };
   const hud = new Hud(game, input, map, {
@@ -94,7 +98,7 @@ function start() {
   game.onEnd = (e) => { input.enabled = false; hud.stopRecording(); hud.close(); closeEnd = true; S.endPanel(nav, e, game, replay); };
   input.onAction = (a) => {
     if (bench) { if (a === 'pause') leaveBench(); return; }
-    if (a === 'restart') { if (flying && !game.replay && (game.over || (settings.mode !== 'free' && !game.paused))) { S.closePanel(true); nav.restart(); } return; }
+    if (a === 'restart') { if (flying && !game.replay && (game.over || (plan.mode !== 'free' && !game.paused))) { if (game.mission && !game.over) { game.retry(); return; } S.closePanel(true); nav.restart(); } return; }
     if (game.replay) { if (a === 'pause' || a === 'replay') hud.closeReplay(); return; }
     if (a === 'replay') { if (input.enabled || (flying && game.over && closeEnd)) replay(); return; }
     if (a !== 'pause') { hud.action(a); return; }
@@ -127,7 +131,7 @@ function start() {
   const regionL = h('span'), challenge = h('button.daily'), meL = h('span'), count = h('span'), name = h('h2.name'), facts = h('div.facts'), modes = h('div.modes', { role: 'group', 'aria-label': 'Game' }), worldL = h('p'), worlds = h('div', { role: 'group', 'aria-label': 'Map' });
   const label = () => {
     const c = settings.mode === 'free' || !settings.factory ? myCraft(settings.craft) : craftOf(settings.craft), fact = (b: string, t: string) => h('span', null, h('b', null, b), ` ${t}`);
-    regionL.textContent = !settings.rules ? 'No rules' : settings.region ? `${region(settings.region).name} rules` : 'Rules'; meL.textContent = `Level ${level()}`;
+    careerL.replaceChildren(icon('star'), String(starsTotal())); regionL.textContent = !settings.rules ? 'No rules' : settings.region ? `${region(settings.region).name} rules` : 'Rules'; meL.textContent = `Level ${level()}`;
     count.textContent = c.maker === 'FPV' ? 'FPV drone' : c.maker; name.textContent = c.name; facts.replaceChildren(fact(speed(topSpeed(c)).replace('.0', ''), speedUnit()), fact(String(c.minutes), 'min'), fact(c.grams.toLocaleString(), 'g'));
     modes.replaceChildren(...(Object.keys(MODE_INFO) as Mode[]).map((m) => h('button', { 'aria-pressed': String(settings.mode === m), title: MODE_INFO[m].text, onclick: () => pick(() => { settings.mode = m; if (m === 'tricks' && craftOf(settings.craft).kind !== 'fpv') settings.craft = 'fpv'; }) }, MODE_INFO[m].name)));
     worldL.textContent = mapDef(settings.map).name; worlds.replaceChildren(...MAPS.map((m) => h('button', { 'aria-pressed': String(settings.map === m.id), 'aria-label': m.name, title: m.name, onclick: () => pick(() => (settings.map = m.id)) }, h('img', { src: pictures[m.id], alt: '' }))));
@@ -137,6 +141,7 @@ function start() {
   const pick = (f: () => void) => { const e = document.activeElement, box = e?.parentElement, i = box ? [...box.children].indexOf(e!) : -1; f(); saveSettings(); nav.changed(); if (box?.isConnected) (box.children[i] as HTMLElement | undefined)?.focus({ preventScroll: true }); };
   const turn = (n: number) => pick(() => { const i = CRAFTS.findIndex((c) => c.id === settings.craft); settings.craft = CRAFTS[(i + n + CRAFTS.length) % CRAFTS.length].id; if (settings.mode === 'tricks' && craftOf(settings.craft).kind !== 'fpv') settings.mode = 'free'; });
   challenge.onclick = () => { const d = daily(); Object.assign(settings, { mode: d.mode, map: d.map, craft: d.craft, unbreakable: false, factory: true }); saveSettings(); label(); startAudio(); nav.fly(); };
+  const careerL = h('span');
   const fly = () => { startAudio(); if (settings.rules && !settings.region && settings.mode === 'free') S.regionPicker(nav, () => nav.fly()); else nav.fly(); };
   const themeB = h('button.theme', { onclick: () => { settings.theme = isDark() ? 'light' : 'dark'; saveSettings(); theme(); } });
   const theme = () => { applyTheme(); const t = isDark() ? 'Light mode' : 'Dark mode'; themeB.replaceChildren(icon(isDark() ? 'sun' : 'moon'), t); themeB.title = t; themeB.setAttribute('aria-label', t); };
@@ -154,7 +159,7 @@ function start() {
       h('div.hero', null,
         h('div.swap2', null, h('button', { 'aria-label': 'Previous drone', onclick: () => turn(-1) }, icon('chevron')), h('button', { 'aria-label': 'Next drone', onclick: () => turn(1) }, icon('chevron')), count),
         name, facts, modes,
-        h('div.golaunch', null, h('button.flynow', { onclick: fly }, icon('up'), 'Fly'), h('button.setup', { onclick: () => { startAudio(); S.preflight(nav); } }, icon('sliders'), 'Flight setup'))),
+        h('div.golaunch', null, h('button.flynow', { onclick: fly }, icon('up'), 'Fly'), h('button.setup.career1', { onclick: () => nav.career() }, icon('flag'), h('span', null, 'Career'), careerL), h('button.setup.presets', { 'aria-label': 'Flight setup', title: 'Flight setup', onclick: () => { startAudio(); S.preflight(nav); } }, icon('sliders'), h('span', null, 'Flight setup')))),
       h('div.worlds', null, worldL, worlds)),
     h('nav.hbot', null, h('button', { onclick: () => { startAudio(); nav.workshop(); } }, icon('tool'), 'Workshop'), h('button', { onclick: () => S.academy(nav) }, icon('cap'), 'Academy'), h('button', { onclick: () => void S.albumPanel(() => {}) }, icon('album'), 'Album'), h('button', { onclick: () => S.mePanel() }, icon('person'), meL), h('button', { onclick: () => S.settingsPanel(nav, false, () => {}) }, icon('more'), 'Settings'),
       h('p.unofficial', null, 'Unofficial simulator. Not affiliated with Potensic or DJI.')));

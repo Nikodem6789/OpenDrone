@@ -14,6 +14,8 @@ import { album } from '../album';
 import { sfx, startAudio } from '../audio';
 import { dist, distUnit, saveSettings, settings, speed, speedUnit, touch } from '../store';
 import { h, icon, icons, local, row, segmented, slider, toggle } from './dom';
+import { plan } from '../plan';
+import { Race } from '../sim/race';
 import type { Flip } from '../sim/fpv';
 import type { MiniMap } from './minimap';
 
@@ -60,6 +62,7 @@ export class Hud {
         btn('acrob', 'Switch between Assisted and Acro', () => this.action('acro'), icon('spin'), r('acroL', h('small'))),
         btn('replayb', 'Instant replay', () => this.go.replay(), icon('replay'), h('small', null, 'Replay')),
         btn('viewb', 'Switch between first, second and third person', () => this.action('view'), icon('view'), r('viewL', h('small'))),
+        btn('againb', 'Back to the last gate', () => this.game.retry(), icon('flag'), h('small', null, 'Last gate')),
         btn('lookb', 'Look down at the controller', () => this.action('look'), icon('remote'), r('lookL', h('small')))),
       r('mapbox', h('div.mapbox', null, h('div.ring'), h('div.disc', null, mapC, attC),
         btn('swap', 'Switch map and attitude indicator', () => { this.showAtt = !this.showAtt; this.sync(); }, icon('tilt')),
@@ -72,7 +75,7 @@ export class Hud {
       btn('params', 'Camera settings', () => this.camera()),
       btn('zoom', 'Zoom', () => this.setZoom(this.game.zoom >= this.maxZoom ? 1 : Math.floor(this.game.zoom) + 1)),
       r('flips', h('div.flips', { role: 'group', 'aria-label': 'Flips' }, ...(['front', 'left', 'right', 'back'] as const).map((k) => h('button.f-' + k, { 'aria-label': `${k} flip`, title: `${k} flip`, onpointerdown: (e: Event) => { e.preventDefault(); this.action(`flip-${k}`); }, onclick: (e: MouseEvent) => { if (!e.detail) this.action(`flip-${k}`); } }, icon('up'))), h('span', null, 'Flip'))),
-      r('cross', h('div.cross')), r('trick', h('div.trick', { role: 'status' })), r('split', h('div.split', { role: 'status' })), r('mark', h('div.mark', { 'aria-hidden': 'true' }, h('i'), h('span'))), r('spot', h('div.spot', { 'aria-hidden': 'true' }, h('i'), h('span'))),
+      r('cross', h('div.cross')), r('trick', h('div.trick', { role: 'status' })), r('split', h('div.split', { role: 'status' })), r('bigt', h('div.bigt', { role: 'status' })), r('coach', h('p.coach')), r('board', h('ol.board', { 'aria-hidden': 'true' })), r('mark', h('div.mark', { 'aria-hidden': 'true' }, h('i'), h('span'))), r('spot', h('div.spot', { 'aria-hidden': 'true' }, h('i'), h('span'))),
       btn('cool', 'Watch the replay', () => this.go.replay(), icon('replay'), 'Watch replay'), r('rbar', h('div.rbar')),
       r('turtle', h('div.lock.turtle', { role: 'status', hidden: true }, h('div.tortoise', { 'aria-hidden': 'true' }, icon('spin')), h('span', null, h('b', null, 'On its back'), r('turtleh', h('span'))))),
       r('launch', h('div.launch', null, r('tip', h('p.tip')), r('hint', h('p')),
@@ -112,6 +115,7 @@ export class Hud {
     game.onTrick = (t) => { this.$.trick.replaceChildren(h('b', null, t.name), h('span', null, `+${t.points}${t.combo > 1 ? `  combo x${t.combo}` : ''}`)); this.$.trick.classList.remove('on'); void this.$.trick.offsetWidth; this.$.trick.classList.add('on'); this.trickT = 1.8; };
     game.onCool = () => { this.coolT = 8; this.$.cool.classList.add('on'); };
     game.onSplit = (t, ahead) => { this.$.split.textContent = t; this.$.split.className = `split ${ahead ? 'ahead' : 'behind'}`; void this.$.split.offsetWidth; this.$.split.classList.add('on'); };
+    game.onCue = (c) => { if (c.split) game.onSplit(c.split, !!c.good); if (c.big) { const e = this.$.bigt; e.textContent = c.big; e.classList.remove('on'); void e.offsetWidth; e.classList.add('on'); } };
     game.onLanded = () => this.toast('Landed');
     this.sync();
   }
@@ -272,14 +276,14 @@ export class Hud {
   }
   /** Ends a recording at the end of the crash scene, so the video shows all of it. */
   stopRecording() { if (!this.rec) return; this.rec.m.stop(); this.rec = null; this.game.keepSize = false; sfx('cut'); }
-  leave() { this.closeReplay(true); this.stopRecording(); this.coolT = 0; this.$.cool.classList.remove('on'); this.$.split.classList.remove('on'); this.timer = 0; this.close(); }
+  leave() { this.closeReplay(true); this.stopRecording(); this.coolT = 0; this.$.cool.classList.remove('on'); this.$.split.classList.remove('on'); this.$.bigt.classList.remove('on'); this.timer = 0; this.close(); }
   begin() { this.leave(); this.lessonT = this.toastT = this.trickT = 0; this.$.trick.classList.remove('on'); this.manual = false; this.ev = 0; this.shown.clear(); this.expose(); this.sync(); }
 
   /** Things that change on a tap, not on every frame. */
   sync() {
     const s = settings;
     // A laptop with a touch screen gets the sticks while it is touched, and loses them with the next key.
-    this.feed.classList.toggle('sticks', this.input.source !== 'pad' && (s.sticks || (!touch && this.input.source === 'touch'))); this.feed.style.setProperty('--ss', String(s.stickSize / 100)); this.slow = 1; this.feed.classList.toggle('fpv', this.game.isFpv); this.feed.classList.toggle('norules', !this.game.rulesOn); this.feed.classList.toggle('notrain', !this.game.training); this.$.grid.classList.toggle('on', s.grid);
+    this.feed.classList.toggle('sticks', this.input.source !== 'pad' && (s.sticks || (!touch && this.input.source === 'touch'))); this.feed.style.setProperty('--ss', String(s.stickSize / 100)); this.slow = 1; this.feed.classList.toggle('fpv', this.game.isFpv); this.feed.classList.toggle('norules', !this.game.rulesOn); this.feed.classList.toggle('notrain', !this.game.training); this.feed.classList.toggle('event', !!this.game.mission); this.feed.classList.toggle('racing', this.game.mission instanceof Race); this.$.grid.classList.toggle('on', s.grid);
     this.$.mapbox.dataset.state = this.mapState; this.$.mapmin.classList.toggle('on', this.mapState === 'min');
     this.$.mapbox.classList.toggle('att', this.showAtt); this.slow = 1;
   }
@@ -287,7 +291,7 @@ export class Hud {
   /** You are looking through the goggles of an analog FPV drone. */
   get goggles() { const g = this.game; return settings.osd && g.analog && g.seat === 'first' && !g.over && !g.dead && !g.replay && g.running; }
   private tipText() { const t = this.game.isFpv ? FTIPS : this.game.rulesOn ? TIPS : ['No rules here. Fly where you like.', TIPS[1], TIPS[6], 'Press P to watch an instant replay.']; return t[Math.floor(this.game.time / 12) % t.length]; }
-  private left() { const g = this.game; return g.isFpv ? (g.battery / 100) * g.craft.minutes * 60 / settings.drain : g.atom.secondsLeft(settings.drain); }
+  private left() { const g = this.game; return g.isFpv ? (g.battery / 100) * g.craft.minutes * 60 / plan.drain : g.atom.secondsLeft(plan.drain); }
 
   /** From the ground a drone soon looks tiny, so ring it. */
   private point2() {
@@ -330,6 +334,7 @@ export class Hud {
 
     const see = this.goggles; this.idle += dt; this.feed.classList.toggle('goggles', see); this.feed.classList.toggle('quiet', see && this.idle > 2.5 && this.input.source !== 'touch' && g.airborne && !this.pop); if (see) this.osd.draw(g, dt, this.feed.classList.contains('sticks'), '');
     this.slow += dt; if (this.slow < 0.08) return; this.slow = 0;
+    const M = g.mission;
     set('mode', g.isFpv ? (settings.acro ? 'Acro' : 'Assisted') : g.atom.craft.modes[g.atom.mode].name);
     const ph = g.isFpv ? (g.fpv.flying ? 'Flying' : g.armed ? 'Motors on' : 'Locked') : { ground: 'Locked', idle: 'Motors on', takeoff: 'Taking off', fly: 'Flying', landing: 'Landing', rth: 'Going home' }[g.atom.phase];
     set('phase', ph); set('homeL', !g.airborne ? (g.armed ? 'Take off' : 'Locked') : g.atom.phase === 'rth' || g.atom.phase === 'landing' ? 'Cancel' : 'Land'); $.homeb.classList.toggle('active', !g.isFpv && (g.atom.phase === 'rth' || g.atom.phase === 'landing'));
@@ -341,13 +346,14 @@ export class Hud {
     const tele = cell(dist(Math.abs(hh) < 0.3 ? 0 : hh, Math.abs(hh) < 10 ? 1 : 0), u, 'height') + cell(speed(Math.hypot(v.x, v.z)), su, 'speed') + cell(speed(Math.abs(v.y)), su, v.y < -0.1 ? 'sinking' : 'climb') + cell(dist(hd), u, 'from home');
     if ($.tele.innerHTML !== tele) $.tele.innerHTML = tele;
 
+    $.coach.hidden = true; const order = M instanceof Race && M.pilots.length && !g.over ? M.order : null; $.board.hidden = !order; if (order) { const k = order.map((q) => q.name).join(); if ($.board.dataset.k !== k) { $.board.dataset.k = k; $.board.replaceChildren(...order.map((q) => h('li' + (q.you ? '.you' : ''), null, h('i', { style: `background:#${q.color.toString(16).padStart(6, '0')}` }), q.name))); } }
     const n = g.referee.strikes.length;
     if ($.strikes.dataset.n !== String(n)) { $.strikes.dataset.n = String(n); $.strikes.setAttribute('aria-label', `${n} of ${MAX_STRIKES} strikes`); $.strikes.classList.toggle('bad', n > 0); set('strikeV', `${n}/${MAX_STRIKES}`); }
     set('train', `Training ${g.tasks.filter((t) => t.done).length}/${g.tasks.length}`);
     set('score', `${g.tricks.score.toLocaleString()} pts${g.tricks.combo > 1 ? ` x${g.tricks.combo}` : ''}`); set('acroL', settings.acro ? 'Acro' : 'Assist');
-    const run = g.run; $.run.hidden = !run; if (run) set('run', run.mode === 'race' ? `Ring ${Math.min(run.next + 1, run.course.length)}/${run.course.length}   ${run.time.toFixed(1)} s` : run.mode === 'stars' ? `★ ${run.count}   ${Math.ceil(run.left)} s` : `${Math.ceil(run.left)} s left`); $.run.classList.toggle('hurry', !!run && run.mode !== 'race' && run.started && run.left < 10);
+    const run = g.run; $.run.hidden = !run && !M; if (M) set('run', M.line); if (run) set('run', run.mode === 'race' ? `Ring ${Math.min(run.next + 1, run.course.length)}/${run.course.length}   ${run.time.toFixed(1)} s` : run.mode === 'stars' ? `★ ${run.count}   ${Math.ceil(run.left)} s` : `${Math.ceil(run.left)} s left`); $.run.classList.toggle('hurry', !!run && run.mode !== 'race' && run.started && run.left < 10);
     $.cross.hidden = g.seat !== 'first' || !!g.over;
-    const ready = !g.airborne && !g.over && !g.fallen, back = g.fallen?.state === 'rest' && !g.over; $.turtle.hidden = !back; if (back) set('turtleh', this.input.source === 'keys' ? 'Press an arrow key to flip it back over' : 'Push the right stick to flip it back over'); $.launch.classList.toggle('on', ready); $.launch.classList.toggle('locked', !g.armed); this.feed.classList.toggle('locked', ready && !g.armed); $.mend.hidden = !ready || g.armed || settings.unbreakable || !needsRepair(g.damage, g.craft.guards); set('lockh', this.input.source === 'pad' || (settings.sticks && navigator.maxTouchPoints > 0) ? 'Hold both sticks down and inwards' : 'Hold S + D and ↓ + ← together');
+    const ready = !g.airborne && !g.over && !g.fallen && !M, back = g.fallen?.state === 'rest' && !g.over; $.turtle.hidden = !back; if (back) set('turtleh', this.input.source === 'keys' ? 'Press an arrow key to flip it back over' : 'Push the right stick to flip it back over'); $.launch.classList.toggle('on', ready); $.launch.classList.toggle('locked', !g.armed); this.feed.classList.toggle('locked', ready && !g.armed); $.mend.hidden = !ready || g.armed || plan.unbreakable || !needsRepair(g.damage, g.craft.guards); set('lockh', this.input.source === 'pad' || (settings.sticks && navigator.maxTouchPoints > 0) ? 'Hold both sticks down and inwards' : 'Hold S + D and ↓ + ← together');
     $.lockd.style.setProperty('--u', `${Math.round(g.unlock * 100)}%`); this.point2();
     const pad = this.input.source === 'pad' ? this.input.pads.kind : null; if (ready && pad) set('hint', pad === 'radio' ? (g.isFpv ? 'Raise the throttle to take off' : 'Push the throttle up to take off') : `${buttonName(pad, 0)}: take off. ${g.isFpv ? 'D-pad: flips' : `${buttonName(pad, 1)}: return home`}. ${buttonName(pad, 9)}: pause`); else if (ready) set('hint', settings.sticks ? 'Left: height and turn. Right: move.' : g.isFpv ? 'W A S D: height and turn. Arrows: move. Shift + arrows: flips.' : 'W A S D: height and turn. Arrows: move. H: return home.');
     const w = [...g.violations].sort((a, c) => g.referee.remaining(a.id) - g.referee.remaining(c.id))[0];
@@ -355,6 +361,7 @@ export class Hud {
     if (w && !g.over) { alert = w.title; left = `Strike in ${Math.ceil(g.referee.remaining(w.id))}`; cls = 'red'; if (w.basis === 'advice') alert += ' (safety advice)'; }
     else if (a) { alert = a.text; cls = a.level === 3 ? 'red' : a.level === 2 ? 'amber' : 'blue'; if (rest) left = `+${rest}`; }
     else if (rest) { alert = ' '; left = String(rest); cls = 'amber mini'; }
+    else if (M) { const pad = this.input.source === 'pad'; $.coach.hidden = !(M.wait > 0 && !g.over); set('coach', pad ? 'Left stick: height and turn. Right stick: move. B: back to the last gate.' : settings.sticks ? 'Left: height and turn. Right: move.' : 'W A S D: height and turn. Arrows: move. R: back to the last gate.'); alert = g.over ? '' : M.wait > 0 ? M.brief : M.note ?? ''; cls = alert ? 'blue' : ''; }
     else if (!g.airborne && !g.over && g.flightTime === 0 && g.rulesOn) { alert = `${g.region.name} rules apply`; cls = 'blue'; }
     else if (!g.airborne && !g.over && g.flightTime === 0) { alert = run ? { race: 'Fly through every ring. The clock starts at the first one.', tricks: '90 seconds of tricks. The clock starts when you take off.', stars: 'Collect stars. Each one adds time.', free: '' }[run.mode] : 'No rules. Fly anywhere'; cls = 'blue'; }
     const key = alert + left; if ($.alert.dataset.k !== key) { $.alert.dataset.k = key; $.alert.className = `alert ${cls}`; $.alert.replaceChildren(...(alert ? [icon('alert'), ...(alert.trim() ? [h('span', null, alert)] : []), ...(left ? [h('b', null, left)] : [])] : [])); if (cls.endsWith('mini')) $.alert.setAttribute('aria-label', `${left} warnings`); else $.alert.removeAttribute('aria-label'); }
@@ -365,9 +372,9 @@ export class Hud {
     set('params', this.rec ? `● ${new Date(performance.now() - this.rec.at).toISOString().slice(14, 19)}` : `${{ photo: 'Photo', burst: 'Burst', timer: 'Interval', video: 'Video' }[this.shoot]}  ${ex}`);
     const si = this.shoot === 'video' ? 'video' : 'photo'; if ($.shootI.dataset.k !== this.shoot) { $.shootI.dataset.k = this.shoot; $.shootI.innerHTML = icons[si] + (this.shoot === 'burst' ? '<small>3</small>' : this.shoot === 'timer' ? '<small>5s</small>' : ''); }
     $.shutter.className = `shutter ${si} ${this.rec || this.timer ? 'busy' : ''}`; set('camL', this.manual ? 'M' : 'A');
-    $.windw.classList.toggle('on', settings.wind >= 5.5);
+    $.windw.classList.toggle('on', plan.wind >= 5.5);
 
     const home = g.atom.home, d = { x: g.pos.x, z: g.pos.z, yaw: g.yaw, home };
-    if (this.mapState !== 'min') { if (this.showAtt) this.map.attitude(this.$.attC as HTMLCanvasElement, { ...d, ...g.attitude }); else this.map.draw(this.$.mapC as HTMLCanvasElement, { ...d, people: g.people, next: g.target, big: this.mapState === 'big', planes: g.view.planes.list }); }
+    if (this.mapState !== 'min') { if (this.showAtt) this.map.attitude(this.$.attC as HTMLCanvasElement, { ...d, ...g.attitude }); else this.map.draw(this.$.mapC as HTMLCanvasElement, { ...d, people: g.people, next: g.target, big: this.mapState === 'big', planes: g.view.planes.list, ...(M instanceof Race ? { course: M.track.gates, loop: M.track.loop, others: M.pilots.map((q, i) => ({ ...M.spot(i), color: q.color })) } : {}) }); }
   }
 }

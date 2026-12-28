@@ -41,15 +41,17 @@ export class MiniMap {
       g.fill(); g.stroke();
     }
   }
-  draw(cv: HTMLCanvasElement, d: { x: number; z: number; yaw: number; home: { x: number; z: number }; people: L.Person[]; next: { x: number; z: number } | null; big: boolean; planes?: Plane[] }) {
+  draw(cv: HTMLCanvasElement, d: { x: number; z: number; yaw: number; home: { x: number; z: number }; people: L.Person[]; next: { x: number; z: number } | null; big: boolean; planes?: Plane[]; /** A race: its gates, and the other pilots. */ course?: { x: number; z: number }[]; loop?: boolean; others?: { x: number; z: number; color: number }[] }) {
     const w = cv.clientWidth, H = cv.clientHeight, dpr = Math.min(2, devicePixelRatio); if (!w) return;
     if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(H * dpr); }
     const g = cv.getContext('2d')!, k = d.big ? 0.42 : 0.55;
     g.setTransform(dpr, 0, 0, dpr, 0, 0); g.fillStyle = '#a9bfa0'; g.fillRect(0, 0, w, H);
     const P = (x: number, z: number): [number, number] => [w / 2 + (x - d.x) * k, H / 2 + (z - d.z) * k];
     const [ox, oz] = P(-HALF, -HALF); g.drawImage(this.withZones, ox, oz, L.WORLD * k, L.WORLD * k);
+    if (d.course?.length) { g.lineJoin = 'round'; for (const [c, q] of [['#16224f', 5], ['#fff', 2.5]] as const) { g.strokeStyle = c; g.lineWidth = q; g.beginPath(); for (const p of d.course) g.lineTo(...P(p.x, p.z)); if (d.loop) g.closePath(); g.stroke(); } }
     g.fillStyle = '#3b3f8f'; for (const p of d.people) if (!p.crowd) { const [x, y] = P(p.x, p.z); g.fillRect(x - 1, y - 1, 2, 2); }
     for (const p of d.planes ?? []) { const [x, y] = P(p.x, p.z), s = p.kind === 'light' ? 6 : 9; if (p.y > 900 || x < -12 || y < -12 || x > w + 12 || y > H + 12) continue; g.save(); g.translate(x, y); g.rotate(p.heading); g.beginPath(); for (const [a, b] of PLANE) g.lineTo(a * s, b * s); g.closePath(); g.lineWidth = 2.5; g.strokeStyle = '#16224f'; g.stroke(); g.fillStyle = '#fff'; g.fill(); g.restore(); }
+    for (const o of d.others ?? []) { const [x, y] = P(o.x, o.z); g.beginPath(); g.arc(x, y, 5, 0, 7); g.fillStyle = `#${o.color.toString(16).padStart(6, '0')}`; g.fill(); g.lineWidth = 2; g.strokeStyle = '#16224f'; g.stroke(); }
     const [hx, hy] = P(d.home.x, d.home.z), round = !d.big, edge = (x: number, y: number): [number, number] => { if (!round) return [Math.max(9, Math.min(w - 9, x)), Math.max(9, Math.min(H - 9, y))]; const a = x - w / 2, b = y - H / 2, m = Math.min(1, (w / 2 - 11) / (Math.hypot(a, b) || 1)); return [w / 2 + a * m, H / 2 + b * m]; }, [hX, hY] = edge(hx, hy);
     if (d.next) { const [x, y] = edge(...P(d.next.x, d.next.z)); g.strokeStyle = '#16224f'; g.lineWidth = 5; g.beginPath(); g.arc(x, y, 6, 0, 7); g.stroke(); g.strokeStyle = '#ffc928'; g.lineWidth = 3; g.beginPath(); g.arc(x, y, 6, 0, 7); g.stroke(); }
     const [px, py] = edge(...P(L.PILOT.x, L.PILOT.z + 9)); g.fillStyle = '#fff'; g.beginPath(); g.arc(px, py, 5.5, 0, 7); g.fill(); g.fillStyle = '#2747c7'; g.beginPath(); g.arc(px, py, 4, 0, 7); g.fill();

@@ -1,9 +1,11 @@
 // Keeps the last minute of flight, so any moment can be watched again from any angle, even after a crash.
+import { STATE } from './sim/mission';
+
 export const REPLAY_MAX = 60;
 export type ReplayCam = 'flown' | 'chase' | 'orbit' | 'ground';
-/** One stored moment: time, drone place and turn, camera place, turn and lens, then the loose bits after a crash. */
-export const F = { t: 0, pos: 1, quat: 4, gimbal: 8, cam: 9, camQ: 12, fov: 16, spin: 17, shown: 18, next: 19, bits: 20 };
-const SIZE = F.bits + 12 * 6, STEP = 1 / 62;
+/** One stored moment: time, drone place and turn, camera place, turn and lens, then the loose bits after a crash and what an event needs to be drawn. */
+export const F = { t: 0, pos: 1, quat: 4, gimbal: 8, cam: 9, camQ: 12, fov: 16, spin: 17, shown: 18, next: 19, bits: 20, event: 92 };
+const SIZE = F.event + STATE, STEP = 1 / 62;
 
 export class Tape {
   private data = new Float32Array(SIZE * REPLAY_MAX * 60);

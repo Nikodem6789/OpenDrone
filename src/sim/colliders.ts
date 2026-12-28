@@ -100,6 +100,9 @@ export class ColliderWorld {
     if (e) { const y = terrain(e.x, e.z - 20); this.add({ t: 'box', x: e.x, z: e.z - 20, hw: 9, hd: 4, y0: y - 1, y1: y + 8, label: 'the concert stage' }); }
   }
 
+  private extra: Collider[] = [];
+  /** Gates and other things that only stand there during an event. */
+  setExtra(list: Collider[]) { if (this.extra.length) { const old = new Set(this.extra); for (const [k, l] of this.grid) { const n = l.filter((c) => !old.has(c)); if (n.length !== l.length) this.grid.set(k, n); } this.all.length -= this.extra.length; } this.extra = list; for (const c of list) this.add(c); }
   private add(c: Collider) {
     this.all.push(c);
     const [x0, x1, z0, z1] = c.t === 'box' ? [c.x - c.hw, c.x + c.hw, c.z - c.hd, c.z + c.hd]

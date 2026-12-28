@@ -9,7 +9,7 @@ const clamp = (v: number, a = 0, b = 1) => Math.min(b, Math.max(a, v)), rnd = (a
 interface Motor { o: OscillatorNode; whine: OscillatorNode; g: GainNode; w: GainNode; off: number }
 interface Hiss { f: BiquadFilterNode; g: GainNode }
 interface Engine { saw: OscillatorNode; low: OscillatorNode; tone: GainNode; air: Hiss; f: BiquadFilterNode; g: GainNode }
-let rotors: Motor[] = [], body: BiquadFilterNode, drone: GainNode, bed: GainNode, wash: Hiss, rush: Hiss, breeze: Hiss, place: Hiss, scratch: Hiss, engines: Engine[] = [], nextCall = 0;
+let rotors: Motor[] = [], body: BiquadFilterNode, drone: GainNode, bed: GainNode, wash: Hiss, rush: Hiss, breeze: Hiss, place: Hiss, scratch: Hiss, engines: Engine[] = [], buzz: { o: OscillatorNode; two: OscillatorNode; f: BiquadFilterNode; g: GainNode }[] = [], nextCall = 0;
 
 const loop = (type: BiquadFilterType, freq: number, q: number, to: AudioNode): Hiss => { const s = ctx!.createBufferSource(), f = ctx!.createBiquadFilter(), g = ctx!.createGain(); s.buffer = hissing; s.loop = true; f.type = type; f.frequency.value = freq; f.Q.value = q; g.gain.value = 0; s.connect(f).connect(g).connect(to); s.start(0, Math.random() * 3); return { f, g }; };
 /** Phones silence a page during a call or while another app is in front, and do not always bring the sound back. The next touch or key does. */
@@ -27,6 +27,7 @@ export function startAudio() {
     rotors = [1, 1.013, 0.986, 1.006].map((off) => { const o = c.createOscillator(), whine = c.createOscillator(), g = c.createGain(), w = c.createGain(); o.setPeriodicWave(wave); whine.type = 'triangle'; o.frequency.value = 160; whine.frequency.value = 1900; g.gain.value = 0; w.gain.value = 0; o.connect(g).connect(body); whine.connect(w).connect(body); o.start(); whine.start(); return { o, whine, g, w, off }; });
     wash = loop('bandpass', 1400, 0.5, body); rush = loop('bandpass', 500, 0.6, bed); breeze = loop('lowpass', 320, 0.4, out); place = loop('lowpass', 300, 0.4, out); scratch = loop('bandpass', 2600, 0.9, out);
     engines = [0, 1].map(() => { const saw = c.createOscillator(), low = c.createOscillator(), tone = c.createGain(), f = c.createBiquadFilter(), g = c.createGain(); saw.type = 'sawtooth'; low.type = 'square'; saw.frequency.value = 90; low.frequency.value = 45; tone.gain.value = 0; f.type = 'lowpass'; f.frequency.value = 900; g.gain.value = 0; saw.connect(tone); low.connect(tone); tone.connect(f); f.connect(g).connect(out); saw.start(); low.start(); return { saw, low, tone, air: loop('lowpass', 700, 0.3, f), f, g }; });
+    buzz = [1, 1.03].map((off) => { const o = c.createOscillator(), two = c.createOscillator(), f = c.createBiquadFilter(), g = c.createGain(); o.setPeriodicWave(wave); two.setPeriodicWave(wave); o.frequency.value = 300 * off; two.frequency.value = 306 * off; f.type = 'lowpass'; f.frequency.value = 3000; g.gain.value = 0; o.connect(f); two.connect(f); f.connect(g).connect(out); o.start(); two.start(); return { o, two, f, g }; });
   } catch { ctx = null; }
 }
 
@@ -35,13 +36,13 @@ export interface Sound {
   pitch: number; loud: number; fpv: boolean;
   /** Metres from the drone to your ears, and how its movement shifts the pitch. */ far: number; shift: number;
   /** Air rushing past the camera, in m/s. */ air: number; wind: number; agl: number; map: MapId;
-  /** Guards sliding along a wall, 0 to 1. */ scrape: number; planes: { kind: PlaneKind; far: number; shift: number; power: number }[];
+  /** Guards sliding along a wall, 0 to 1. */ scrape: number; /** Drones of other pilots, the closest first. */ others?: { far: number; shift: number; load: number }[]; planes: { kind: PlaneKind; far: number; shift: number; power: number }[];
 }
 /** Sets everything that sounds all the time. null fades it all out. */
 export function mix(s: Sound | null) {
   if (!ctx) return; const t = ctx.currentTime, set = (p: AudioParam, v: number, k = 0.06) => p.setTargetAtTime(v, t, k);
   set(out.gain, settings.sound ? 0.9 * (settings.volume / 100) ** 1.6 : 0, 0.03);
-  if (!s) { for (const g of [drone, rush.g, breeze.g, place.g, scratch.g, ...engines.map((e) => e.g)]) set(g.gain, 0, 0.08); return; }
+  if (!s) { for (const g of [drone, rush.g, breeze.g, place.g, scratch.g, ...engines.map((e) => e.g), ...buzz.map((b) => b.g)]) set(g.gain, 0, 0.08); return; }
   const near = 1 / (1 + (s.far / 7) ** 1.2), load = s.motors.reduce((a, b) => a + b, 0) / 4, base = (s.fpv ? 250 : 178) * s.pitch * s.shift;
   s.motors.forEach((m, i) => { const r = rotors[i], f = base * r.off * (0.45 + 0.55 * Math.sqrt(Math.max(0, m))) * (1 + Math.random() * 0.004); set(r.o.frequency, f, 0.035); set(r.whine.frequency, f * (s.fpv ? 7.02 : 10.5), 0.035); const l = m > 1 ? m ** 0.72 : m; set(r.g.gain, m > 0.02 ? 0.034 + l * 0.051 : 0, 0.05); set(r.w.gain, m > 0.02 ? (s.fpv ? 0.006 : 0.0035) * (0.5 + l) : 0, 0.05); });
   set(wash.f.frequency, 700 + load * 900 * s.pitch, 0.08); set(wash.g.gain, load > 0.02 ? 0.05 * load ** (load > 1 ? 1 : 1.4) * (s.fpv ? 1.4 : 1) : 0, 0.07);
@@ -52,6 +53,7 @@ export function mix(s: Sound | null) {
   const swell = 0.45 + 0.55 * Math.max(0, Math.sin(t * 0.72)) ** 1.5, hum = { valley: [1200, 0.004], city: [170, 0.21], canyon: [900, 0.006], island: [620 + swell * 500, 0.13 * swell], peak: [380, 0.03 * gusty] }[s.map]; set(place.f.frequency, hum[0], 0.3); set(place.g.gain, hum[1] * (0.25 + 0.75 * low), 0.35);
   set(scratch.g.gain, s.scrape * 0.22, 0.03); set(scratch.f.frequency, 1900 + s.scrape * 1700 + Math.random() * 400, 0.03);
   if (t > nextCall && low > 0.15) { nextCall = t + rnd(2.5, 9); call(s.map, low); }
+  buzz.forEach((b, i) => { const q = s.others?.[i], k = q ? (q.load / (1 + (q.far / 5) ** 1.35)) * 0.2 : 0; set(b.g.gain, k, 0.05); if (!q) return; const f = 255 * q.shift * (0.55 + 0.5 * q.load) * (i ? 1.05 : 1); set(b.o.frequency, f, 0.04); set(b.two.frequency, f * 1.021, 0.04); set(b.f.frequency, clamp(9000 / (1 + q.far / 9), 420, 7000), 0.08); });
   engines.forEach((e, i) => {
     const p = s.planes[i], k = p ? (0.25 + 0.75 * p.power) / (1 + (p.far / { airliner: 210, turboprop: 120, light: 80 }[p.kind]) ** 1.5) : 0; set(e.g.gain, k * 0.62, 0.15); if (!p) return;
     const f = { airliner: 210, turboprop: 102, light: 81 }[p.kind] * p.shift * (0.82 + p.power * 0.2); set(e.saw.frequency, f, 0.12); set(e.low.frequency, f / 2, 0.12); set(e.tone.gain, { airliner: 0.03, turboprop: 0.13, light: 0.2 }[p.kind], 0.2); set(e.air.g.gain, { airliner: 0.75, turboprop: 0.24, light: 0.08 }[p.kind], 0.2); set(e.f.frequency, clamp(5200 / (1 + p.far / 110), 170, 4200), 0.2);
@@ -113,6 +115,11 @@ const SOUNDS = {
   star: (k = 0) => { const f = 1047 * 2 ** ([0, 2, 4, 7, 9][k % 5] / 12); chord([f, f * 1.26, f * 1.5], 0.05, 0.22, 0.07); },
   trick: (k = 1) => { const f = 700 * 2 ** (Math.min(8, k) / 6); chord([f, f * 1.5], 0.06, 0.18, 0.09); },
   flip: () => puff(0.34, 500, { to: 2600, vol: 0.12, attack: 0.12 }),
+  // Races and jobs
+  beep: () => { tone(440, 0.2, { vol: 0.13, type: 'square' }); tone(880, 0.2, { vol: 0.05 }); },
+  gogo: () => { tone(880, 0.55, { vol: 0.14, type: 'square' }); tone(1760, 0.5, { vol: 0.05 }); },
+  lap: () => chord([784, 1047, 1319], 0.08, 0.24, 0.08),
+  miss: () => { tone(330, 0.16, { vol: 0.12, type: 'square' }); tone(262, 0.28, { vol: 0.12, at: 0.17, type: 'square' }); },
   strike: () => { for (const at of [0, 0.26]) { tone(196, 0.2, { vol: 0.13, at, type: 'square' }); tone(185, 0.2, { vol: 0.1, at, type: 'sawtooth' }); } },
   note: () => tone(1175, 0.16, { vol: 0.06, type: 'triangle' }),
   care: () => chord([1047, 1047], 0.17, 0.1, 0.1, 'square'),

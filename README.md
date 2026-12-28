@@ -24,6 +24,7 @@ npm run build:single   # one HTML file in dist-single/ that opens offline
 
 ## How it plays:
 
+- **Career:** five cups with fifteen race tracks. You race laps against up to four other pilots, each with their own style, through gates, rings, dive gates and around flags. Rivals follow how fast you fly, or you pick Easy, Normal or Hard. First place wins three stars, and stars open the next cup. After a crash you go on from the last gate.
 - **Games:** fly free, race through the rings against the ghost of your best run, score tricks for 90 seconds, or collect stars before time runs out. Each has bronze, silver and gold.
 - **Drones:** Potensic Atom 2, DJI Mini 4 Pro, Mavic 4 Pro, Neo and Avata 2, plus a freestyle FPV drone, a racer and a tiny whoop.
 - **Maps:** Training Valley, Dusk City, Red Canyon, Coral Island and Frost Peak.
