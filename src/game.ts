@@ -23,7 +23,7 @@ import { DAILY_XP, GHOST_SIZE, GHOST_STEP, addXp, bestOf, daily, level, loadGhos
 import { F, Tape, type ReplayCam } from './replay';
 import { Stage } from './render/stage';
 import { DETAIL, LEVELS, Pacer, type Detail, type Level } from './quality';
-import { pickLevel, playing, rememberLimit, tryHigher } from './device';
+import { cap, pickLevel, playing, rememberLimit, tryHigher } from './device';
 import { mix, sfx, speak } from './audio';
 import { settings, stats, saveStats } from './store';
 import type { Input } from './input';
@@ -491,8 +491,8 @@ export class Game {
 
   /** Advance and draw one frame. */
   frame(real: number) {
-    const dt = Math.min(real, 0.1);
-    if (this.replay) { const busy = this.exporter; if (busy?.()) return; this.playback(dt); if (!busy) this.adapt(real); return; }
+    const dt = Math.min(real, 0.1), began = performance.now();
+    if (this.replay) { const busy = this.exporter; if (busy?.()) return; this.playback(dt); if (!busy) this.adapt(real, began); return; }
     if (this.running && !this.paused) {
       this.time += dt; L.walkPeople(this.people, this.time);
       this.sticks = this.input.read(dt);
@@ -516,7 +516,7 @@ export class Game {
     this.between(); this.pose(dt); this.showGhost(); this.film(); this.view.update(this.time, dt, this.at, this.camera.position, this.wind, this.run); this.spot();
     if (this.running && !this.paused && (!this.over || this.wreck > 0)) this.tape.add(this.time, (r) => this.keep(r));
     this.listen(on || (this.running && !this.paused && this.wreck > 0));
-    this.fresh = !this.stall(dt); if (this.fresh) this.render(); this.adapt(real);
+    this.fresh = !this.stall(dt); if (this.fresh) this.render(); this.adapt(real, began);
   }
   /** How well the drone's picture arrives, while you look through its camera: 1 is clear, 0 is gone. */
   get picture() { const S = this.senses; return !S.real || this.over || this.dead || this.replay || this.seat !== 'first' || !this.airborne ? 1 : S.lost ? 0 : Math.max(0.05, Math.min(1, (S.signal - 0.09) / 0.25)); }
@@ -542,10 +542,16 @@ export class Game {
     const own = this.seat === 'first' && !this.replay ? this.vel.clone().sub(this.wind).length() : this.replay ? 0 : this.vel.length() * (this.seat === 'third' ? 0.35 : 0);
     mix({ motors, pitch: this.craft.pitch * rate, loud: this.craft.loud ?? 1, fpv: f, far, shift, air: on > 0.03 ? own : 0, wind: Math.hypot(this.wind.x, this.wind.z), agl: Math.max(0, e.y - L.terrain(e.x, e.z)), map: settings.map, scrape: this.scrapes, planes });
   }
+  /** Measures how long the device works on this picture, until the graphics chip is done. The time between two pictures also depends on the screen and on battery savers. */
+  private clock(began: number) {
+    const gl = this.renderer.getContext() as WebGL2RenderingContext, done = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); if (!done) return; gl.flush();
+    const look = () => { if (gl.isContextLost()) return; const ms = performance.now() - began; if (ms < 60 && gl.getSyncParameter(done, gl.SYNC_STATUS) !== gl.SIGNALED) { setTimeout(look, 1); return; } this.pacer.worked(ms); gl.deleteSync(done); };
+    setTimeout(look, 1);
+  }
   /** Follows how long frames take: first the resolution goes down, then the level. Both come back when there is room. */
-  private adapt(real: number) {
-    if (this.keepSize) return; const auto = settings.graphics === 'auto', i = LEVELS.indexOf(this.quality);
-    if (this.pacer.add(real)) this.resize(this.size[0], this.size[1]);
+  private adapt(real: number, began: number) {
+    if (this.keepSize) return; if (this.fresh && this.pacer.curious(real)) this.clock(began); const auto = settings.graphics === 'auto', i = LEVELS.indexOf(this.quality);
+    if (this.pacer.add(real)) this.resize(this.size[0], this.size[1]); cap.fps = this.pacer.held ? Math.round(this.pacer.fps) : 0;
     if (auto && this.pacer.calm > 50) tryHigher(this.quality);
     if (auto && this.pacer.sink && i > 0) { const next = LEVELS[this.pacer.fps < 8 ? 0 : i - 1]; rememberLimit(next); this.view.lighten(DETAIL[next]); this.detail = { ...DETAIL[next], shadow: this.detail.shadow, world: this.detail.world }; this.quality = next; playing(next); this.pacer.reset(0.85); this.resize(this.size[0], this.size[1]); }
   }

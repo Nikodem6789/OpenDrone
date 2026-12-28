@@ -1,5 +1,5 @@
 import { DETAIL, LEVELS, type Level } from '../quality';
-import { device, forgetLimit, limited, pickLevel } from '../device';
+import { cap, device, forgetLimit, limited, pickLevel } from '../device';
 import { REGIONS, SIGHT_RANGE, region, type Region, type RegionId } from '../sim/rules';
 import { mapDef, MAPS } from '../sim/maps';
 import { CRAFTS, craftOf, topSpeed } from '../sim/craft';
@@ -97,6 +97,7 @@ function graphicsPage(save: (f: () => void) => void): (Node | false)[] {
   const say = () => {
     const on = settings.graphics === 'auto'; now.replaceChildren(h('b', null, g.gpu), [d.cores && `${d.cores} processor cores`, d.memory && `${d.memory} GB memory or more`].filter(Boolean).map((t) => `, ${t}`).join(''));
     note.textContent = on ? `Auto picked ${auto.name}. ${{ '': '', slow: 'An earlier flight was choppy at a higher level. After a smooth flight it tries that level again. ', stays: 'Earlier flights were choppy at a higher level, so it stays here. ', died: 'The game stopped by itself at a higher level, so it stays here. ' }[limited()]}While you fly it also lowers the resolution when frames take too long, and raises it again when there is room.` : `${DETAIL[settings.graphics as Level].blurb}. The level loads with your next flight.`;
+    if (cap.fps) note.textContent += ` Your device is fast enough for 60 pictures per second but shows only ${cap.fps}. A battery saver or the screen limits it.`;
   }; say();
   return [h('h4', null, 'Your device'), now, row('Quality', segmented([['auto', 'Auto'], ...LEVELS.map((l) => [l, DETAIL[l].name])] as ['auto' | Level, string][], () => settings.graphics, (v) => { if (v === 'auto') forgetLimit(); save(() => (settings.graphics = v)); say(); })), note, row('Frames per second', toggle('Frames per second', () => settings.fps, (v) => save(() => (settings.fps = v))), 'Shows the speed of the picture while you fly')];
 }

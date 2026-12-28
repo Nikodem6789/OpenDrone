@@ -39,6 +39,13 @@ describe('keeping it smooth', () => {
   it('notices when every single frame takes a third of a second or longer', () => { const p = new Pacer(); run(p, 40, 200, 350); expect(p.scale).toBeLessThan(0.8); expect(p.sink).toBe(true); });
   it('does not try every step when the device is hopelessly slow', () => { const p = new Pacer(); let t = 0; while (!p.sink && t < 60) { p.add(0.6); t += 0.6; } expect(t).toBeLessThan(8.5); expect(p.fps).toBeLessThan(8); });
   it('does not mind a map that loads in a few long steps', () => { const p = new Pacer(); run(p, 6, 6); for (const s of [0.9, 0.5, 1.4]) p.add(s); run(p, 6, 6); expect(p.scale).toBe(1); expect(p.sink).toBe(false); });
+  /** A screen or a battery saver that shows a picture only every `every` ms, however fast the device is. */
+  const capped = (p: Pacer, seconds: number, every: number, full: number, base = 4) => { for (let t = 0; t < seconds;) { const work = base + full * p.scale ** 2, ms = Math.ceil(work / every) * every; if (p.curious(ms / 1000)) p.worked(work); p.add(ms / 1000); t += ms / 1000; } };
+  it('does not blame a fast device for a battery saver', () => { const p = new Pacer(); capped(p, 90, 1000 / 30, 6); expect(p.scale).toBe(1); expect(p.sink).toBe(false); expect(p.held).toBe(true); });
+  it('does not blame it for a 50 Hz screen either', () => { const p = new Pacer(); capped(p, 90, 20, 8); expect(p.scale).toBe(1); expect(p.sink).toBe(false); });
+  it('still draws less when the device itself is slow on such a screen', () => { const p = new Pacer(); capped(p, 40, 1000 / 30, 24); expect(p.scale).toBeLessThan(0.8); expect(p.scale).toBeGreaterThan(0.6); expect(p.sink).toBe(false); });
+  it('does not hope for a higher level when there is little room', () => { const p = new Pacer(); capped(p, 90, 1000 / 30, 9); expect(p.scale).toBe(1); expect(p.calm).toBe(0); });
+  it('goes back to full resolution when the battery saver is the only limit left', () => { const p = new Pacer(); run(p, 20, 24); expect(p.scale).toBeLessThan(0.8); capped(p, 90, 1000 / 30, 5); expect(p.scale).toBe(1); });
   it('ignores one hiccup and time in the background', () => { const p = new Pacer(); run(p, 6, 6); p.add(0.12); p.add(5); run(p, 6, 6); expect(p.scale).toBe(1); });
 });
 

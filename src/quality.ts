@@ -136,8 +136,16 @@ export class Pacer {
   sink = false;
   /** Seconds in a row at full resolution without a slow stretch: a sign that the next level might fit. */
   calm = 0;
+  /** The device is ready in time for 60 pictures per second, but fewer are shown: a battery saver or a slow screen. Drawing less would not help then. */
+  held = false;
+  private work: number[] = []; private asked = 0;
   private sum = 0; private n = 0; private late = 0; private rest = 1.5; private good = 0; private patience = 6; private raisedAt = -1e9; private time = 0; private slow = 0; private long = 0;
   constructor(readonly floor = 0.6) {}
+
+  /** Would a battery saver or a slow screen explain this time between two pictures? Then it helps to know how long the device really worked on one. */
+  curious(dt: number) { return dt > 0.0185 && dt < 0.037 && this.asked++ % 3 === 0; }
+  /** The device worked this many ms on one picture. */
+  worked(ms: number) { this.work.push(ms); }
 
   /** Give it every frame's length in seconds. Returns true when the resolution should change. */
   add(dt: number): boolean {
@@ -146,14 +154,15 @@ export class Pacer {
     const ms = dt * 1000; this.time += dt; this.sum += ms; this.n++; if (ms > GOOD * 1.6) this.late++;
     if (this.sum < 900) return false;
     const mean = this.sum / this.n, late = this.late / this.n, span = this.sum / 1000; this.sum = this.n = this.late = 0; this.fps = 1000 / mean;
+    const w = this.work.sort((a, b) => a - b), work = w.length > 1 ? w[w.length >> 1] : 99; this.work = []; this.held = work < 15.5 && mean > GOOD * 1.1 && mean < 36;
     if (this.rest > 0) { this.rest -= span; return false; } // let things settle after a change
-    if (mean > GOOD * 1.17 || late > 0.22) {
+    if (!this.held && (mean > GOOD * 1.17 || late > 0.22)) {
       this.good = this.calm = 0; if (++this.slow < 2 && mean < 30) return false; this.slow = 0; // one bad second can be a hiccup
       if (this.time - this.raisedAt < 8) this.patience = Math.min(180, this.patience * 2.5); // the last raise was too much, so wait longer before the next
       if (this.scale <= this.floor + 0.001 || (mean > 125 && this.scale < 1)) { this.sink = true; return false; } // under 8 pictures per second, resolution alone does not help
       this.scale = Math.max(this.floor, this.scale * (mean > 34 ? 0.72 : 0.86)); this.rest = 1.2; return true;
     }
-    this.slow = 0; if (late > 0.06) { this.good = 0; return false; }
+    this.slow = 0; if (this.held ? work > 11.5 : late > 0.06) { this.good = 0; return false; }
     this.good += span; if (this.scale >= 1) { this.calm += span; return false; }
     if (this.good < this.patience) return false;
     this.scale = Math.min(1, this.scale * 1.1); this.good = 0; this.rest = 1; this.raisedAt = this.time; return true;

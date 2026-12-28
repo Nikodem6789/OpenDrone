@@ -38,6 +38,8 @@ let fell = -1e9;
 export function rememberLimit(l: Level, forGood = false) { const t = performance.now(); if (forGood) known.slow = 2; else if (t - fell > 60000) known.slow++; fell = t; known.limit = l; known.died = false; keep(); }
 /** Lets Auto try the first guess again. */
 export function forgetLimit() { Object.assign(known, { limit: '', slow: 0, lift: 0, died: false }); keep(); }
+/** Pictures per second that a battery saver or a slow screen allowed in the last flight, although the device was faster. 0: no such limit. */
+export const cap = { fps: 0 };
 /** Why Auto stays below its first guess, or an empty text. */
 export const limited = () => (!known.limit ? '' : known.died ? 'died' : known.slow > 1 ? 'stays' : 'slow');
 /** The picture stayed smooth for a long time at the level `now`. Next time Auto takes back one step of an earlier drop. If there was none and the chip's name was no help, it tries one level above its guess. */
