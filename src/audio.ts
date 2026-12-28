@@ -9,7 +9,7 @@ const clamp = (v: number, a = 0, b = 1) => Math.min(b, Math.max(a, v)), rnd = (a
 interface Motor { o: OscillatorNode; whine: OscillatorNode; g: GainNode; w: GainNode; off: number }
 interface Hiss { f: BiquadFilterNode; g: GainNode }
 interface Engine { saw: OscillatorNode; low: OscillatorNode; tone: GainNode; air: Hiss; f: BiquadFilterNode; g: GainNode }
-let rotors: Motor[] = [], body: BiquadFilterNode, drone: GainNode, wash: Hiss, rush: Hiss, breeze: Hiss, place: Hiss, scratch: Hiss, engines: Engine[] = [], nextCall = 0;
+let rotors: Motor[] = [], body: BiquadFilterNode, drone: GainNode, bed: GainNode, wash: Hiss, rush: Hiss, breeze: Hiss, place: Hiss, scratch: Hiss, engines: Engine[] = [], nextCall = 0;
 
 const loop = (type: BiquadFilterType, freq: number, q: number, to: AudioNode): Hiss => { const s = ctx!.createBufferSource(), f = ctx!.createBiquadFilter(), g = ctx!.createGain(); s.buffer = hissing; s.loop = true; f.type = type; f.frequency.value = freq; f.Q.value = q; g.gain.value = 0; s.connect(f).connect(g).connect(to); s.start(0, Math.random() * 3); return { f, g }; };
 /** Browsers only allow sound after a tap or key press. */
@@ -21,9 +21,9 @@ export function startAudio() {
     hissing = c.createBuffer(1, c.sampleRate * 4, c.sampleRate); const d = hissing.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
     // A propeller sounds like its blades passing by: one low note with many overtones. Four of them, never quite in tune, make the buzz.
     const parts = [0, 1, 0.72, 0.5, 0.42, 0.3, 0.2, 0.17, 0.12, 0.09, 0.07, 0.05, 0.04, 0.03], wave = c.createPeriodicWave(new Float32Array(parts.length), Float32Array.from(parts));
-    drone = c.createGain(); drone.gain.value = 0; body = c.createBiquadFilter(); body.type = 'lowpass'; body.frequency.value = 5000; body.connect(drone).connect(out);
+    bed = c.createGain(); bed.connect(out); drone = c.createGain(); drone.gain.value = 0; body = c.createBiquadFilter(); body.type = 'lowpass'; body.frequency.value = 5000; body.connect(drone).connect(bed);
     rotors = [1, 1.013, 0.986, 1.006].map((off) => { const o = c.createOscillator(), whine = c.createOscillator(), g = c.createGain(), w = c.createGain(); o.setPeriodicWave(wave); whine.type = 'triangle'; o.frequency.value = 160; whine.frequency.value = 1900; g.gain.value = 0; w.gain.value = 0; o.connect(g).connect(body); whine.connect(w).connect(body); o.start(); whine.start(); return { o, whine, g, w, off }; });
-    wash = loop('bandpass', 1400, 0.5, body); rush = loop('bandpass', 500, 0.6, out); breeze = loop('lowpass', 320, 0.4, out); place = loop('lowpass', 300, 0.4, out); scratch = loop('bandpass', 2600, 0.9, out);
+    wash = loop('bandpass', 1400, 0.5, body); rush = loop('bandpass', 500, 0.6, bed); breeze = loop('lowpass', 320, 0.4, out); place = loop('lowpass', 300, 0.4, out); scratch = loop('bandpass', 2600, 0.9, out);
     engines = [0, 1].map(() => { const saw = c.createOscillator(), low = c.createOscillator(), tone = c.createGain(), f = c.createBiquadFilter(), g = c.createGain(); saw.type = 'sawtooth'; low.type = 'square'; saw.frequency.value = 90; low.frequency.value = 45; tone.gain.value = 0; f.type = 'lowpass'; f.frequency.value = 900; g.gain.value = 0; saw.connect(tone); low.connect(tone); tone.connect(f); f.connect(g).connect(out); saw.start(); low.start(); return { saw, low, tone, air: loop('lowpass', 700, 0.3, f), f, g }; });
   } catch { ctx = null; }
 }
@@ -41,13 +41,13 @@ export function mix(s: Sound | null) {
   set(out.gain, settings.sound ? 0.9 * (settings.volume / 100) ** 1.6 : 0, 0.03);
   if (!s) { for (const g of [drone, rush.g, breeze.g, place.g, scratch.g, ...engines.map((e) => e.g)]) set(g.gain, 0, 0.08); return; }
   const near = 1 / (1 + (s.far / 7) ** 1.2), load = s.motors.reduce((a, b) => a + b, 0) / 4, base = (s.fpv ? 250 : 178) * s.pitch * s.shift;
-  s.motors.forEach((m, i) => { const r = rotors[i], f = base * r.off * (0.45 + 0.55 * Math.sqrt(Math.max(0, m))) * (1 + Math.random() * 0.004); set(r.o.frequency, f, 0.035); set(r.whine.frequency, f * (s.fpv ? 7.02 : 10.5), 0.035); set(r.g.gain, m > 0.02 ? 0.05 + m * 0.035 : 0, 0.05); set(r.w.gain, m > 0.02 ? (s.fpv ? 0.006 : 0.0035) * (0.5 + m) : 0, 0.05); });
+  s.motors.forEach((m, i) => { const r = rotors[i], f = base * r.off * (0.45 + 0.55 * Math.sqrt(Math.max(0, m))) * (1 + Math.random() * 0.004); set(r.o.frequency, f, 0.035); set(r.whine.frequency, f * (s.fpv ? 7.02 : 10.5), 0.035); set(r.g.gain, m > 0.02 ? 0.034 + m * 0.051 : 0, 0.05); set(r.w.gain, m > 0.02 ? (s.fpv ? 0.006 : 0.0035) * (0.5 + m) : 0, 0.05); });
   set(wash.f.frequency, 700 + load * 900 * s.pitch, 0.08); set(wash.g.gain, load > 0.02 ? 0.05 * load ** 1.4 * (s.fpv ? 1.4 : 1) : 0, 0.07);
   set(body.frequency, clamp(11000 / (1 + s.far / 16), 420, 9000), 0.1); set(drone.gain, near * s.loud * 0.85, 0.06);
   set(rush.f.frequency, 260 + s.air * 32, 0.12); set(rush.g.gain, clamp((s.air - 2) / 26) ** 1.6 * 0.34, 0.12);
   const gusty = 1 + Math.sin(t * 0.7) * 0.25 + Math.sin(t * 1.9 + 1) * 0.2, low = clamp(1 - s.agl / 90); set(breeze.f.frequency, (s.map === 'peak' ? 420 : 260) + s.wind * 30 * gusty, 0.4); set(breeze.g.gain, clamp(s.wind / 14) ** 1.25 * 0.3 * gusty, 0.4);
   // What the place itself sounds like. It fades as you climb.
-  const swell = 0.45 + 0.55 * Math.max(0, Math.sin(t * 0.72)) ** 1.5, hum = { valley: [1200, 0.004], city: [170, 0.13], canyon: [900, 0.006], island: [620 + swell * 500, 0.085 * swell], peak: [380, 0.03 * gusty] }[s.map]; set(place.f.frequency, hum[0], 0.3); set(place.g.gain, hum[1] * (0.25 + 0.75 * low), 0.35);
+  const swell = 0.45 + 0.55 * Math.max(0, Math.sin(t * 0.72)) ** 1.5, hum = { valley: [1200, 0.004], city: [170, 0.21], canyon: [900, 0.006], island: [620 + swell * 500, 0.13 * swell], peak: [380, 0.03 * gusty] }[s.map]; set(place.f.frequency, hum[0], 0.3); set(place.g.gain, hum[1] * (0.25 + 0.75 * low), 0.35);
   set(scratch.g.gain, s.scrape * 0.22, 0.03); set(scratch.f.frequency, 1900 + s.scrape * 1700 + Math.random() * 400, 0.03);
   if (t > nextCall && low > 0.15) { nextCall = t + rnd(2.5, 9); call(s.map, low); }
   engines.forEach((e, i) => {
@@ -58,16 +58,18 @@ export function mix(s: Sound | null) {
 /** Silence, for menus. */
 export const quiet = () => mix(null);
 
+/** How much louder the sound being started is than written below. */
+let boost = 1;
 interface Note { to?: number; vol?: number; at?: number; type?: OscillatorType; attack?: number }
 /** One note, sliding to another pitch if asked. Times in seconds. */
 function tone(freq: number, long: number, { to, vol = 0.1, at = 0, type = 'sine', attack = 0.004 }: Note = {}) {
   if (!ctx) return; const t = ctx.currentTime + at, o = ctx.createOscillator(), g = ctx.createGain(); o.type = type; o.frequency.setValueAtTime(freq, t); if (to) o.frequency.exponentialRampToValueAtTime(to, t + long);
-  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + attack); g.gain.exponentialRampToValueAtTime(0.0004, t + long); o.connect(g).connect(out); o.start(t); o.stop(t + long + 0.02);
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol * boost, t + attack); g.gain.exponentialRampToValueAtTime(0.0004, t + long); o.connect(g).connect(out); o.start(t); o.stop(t + long + 0.02);
 }
 /** A short piece of filtered noise. */
 function puff(long: number, freq: number, { to, vol = 0.2, at = 0, q = 0.7, kind = 'bandpass' as BiquadFilterType, attack = 0.002 }: { to?: number; vol?: number; at?: number; q?: number; kind?: BiquadFilterType; attack?: number } = {}) {
   if (!ctx) return; const t = ctx.currentTime + at, s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain(); s.buffer = hissing; f.type = kind; f.Q.value = q; f.frequency.setValueAtTime(freq, t); if (to) f.frequency.exponentialRampToValueAtTime(to, t + long);
-  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + attack); g.gain.exponentialRampToValueAtTime(0.0004, t + long); s.connect(f).connect(g).connect(out); s.start(t, Math.random() * 3); s.stop(t + long + 0.02);
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol * boost, t + attack); g.gain.exponentialRampToValueAtTime(0.0004, t + long); s.connect(f).connect(g).connect(out); s.start(t, Math.random() * 3); s.stop(t + long + 0.02);
 }
 /** Birds, gulls, insects, a far-off horn. */
 function call(map: MapId, k: number) {
@@ -131,13 +133,18 @@ const SOUNDS = {
   bad: () => { tone(208, 0.16, { vol: 0.11, type: 'square' }); tone(156, 0.24, { vol: 0.11, at: 0.13, type: 'square' }); },
 };
 export type Sfx = keyof typeof SOUNDS;
+/** Balanced against the motors, which are always there. Everything else is 1.7. */
+const LEVEL: Partial<Record<Sfx, number>> = { land: 1, bump: 1.1, crack: 1.3, crash: 1, splash: 1, thud: 1, strike: 1.2, drop: 1.2, tick: 1.4, nick: 2, flip: 2.4, shutter: 2.2, grab: 2, turn: 3, wipe: 3, care: 2, danger: 2 };
+/** The motors step back for a moment, so that a warning gets through. */
+const DUCK: Partial<Record<Sfx, number>> = { care: 0.5, danger: 0.6, strike: 0.6, empty: 1.2 };
 const last = new Map<Sfx, number>();
 /** Told about every sound, so that a controller can shake along even when the sound is off. */
 let feel: (name: Sfx, k?: number) => void = () => {};
 export const onSfx = (f: typeof feel) => (feel = f);
 export function sfx(name: Sfx, k?: number) {
   feel(name, k);
-  if (!ctx || !settings.sound || ctx.state !== 'running') return; const t = ctx.currentTime; if (t - (last.get(name) ?? -1) < 0.03) return; last.set(name, t); (SOUNDS[name] as (k?: number) => void)(k);
+  if (!ctx || !settings.sound || ctx.state !== 'running') return; const t = ctx.currentTime; if (t - (last.get(name) ?? -1) < 0.03) return; last.set(name, t); boost = LEVEL[name] ?? 1.7; (SOUNDS[name] as (k?: number) => void)(k); boost = 1;
+  const hush = DUCK[name]; if (hush) { bed.gain.cancelScheduledValues(t); bed.gain.setTargetAtTime(0.4, t, 0.025); bed.gain.setTargetAtTime(1, t + hush, 0.14); }
 }
 /** Reads a warning aloud, if that is switched on and the device has a voice. */
 export const canSpeak = () => typeof speechSynthesis !== 'undefined' && typeof SpeechSynthesisUtterance !== 'undefined';
