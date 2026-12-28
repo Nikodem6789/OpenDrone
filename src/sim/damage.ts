@@ -31,6 +31,13 @@ export function touch(d: Damage, x: number, z: number, into: number, limit: numb
   w.forEach((v, i) => (d.props[i] = clamp01(d.props[i] - v * (0.12 + into * 0.34)))); return d.props[main] < 0.15 ? 'crash' : 'nick';
 }
 
+/** A crash that a small FPV drone can survive. hard: 0 is a scrape, 1 is all it can take. Returns false when a propeller is gone or the camera or battery gave up, so it cannot fly on. */
+export function scuff(d: Damage, x: number, z: number, hard: number, guarded: boolean, r: () => number): boolean {
+  const w = share(x, z), main = w.indexOf(Math.max(...w)), k = (0.08 + 0.3 * hard ** 1.5) * (guarded ? 0.45 : 1);
+  w.forEach((v, i) => (d.props[i] = clamp01(d.props[i] - v * k * (0.7 + r() * 0.6)))); if (hard > 0.6 && r() < 0.35) d.arms[main] = clamp01(d.arms[main] - 0.12 - r() * 0.2); if (hard > 0.5 && r() < 0.3) d.camera = clamp01(d.camera - 0.1 - r() * 0.2);
+  return Math.min(...d.props) > 0.2 && Math.min(...d.arms) > 0.2 && d.camera > 0.15 && d.battery > 0.3;
+}
+
 /** What a crash leaves behind. speed in m/s, r gives random numbers from 0 to 1. At least one propeller always breaks. */
 export function wreck(d: Damage, x: number, z: number, speed: number, guarded: boolean, wet: boolean, r: () => number): Damage {
   const w = share(x, z), main = w.indexOf(Math.max(...w)), out: Damage = { props: [...d.props], motors: [...d.motors], arms: [...d.arms], guards: [...d.guards], camera: d.camera, battery: d.battery, wet: d.wet || wet };

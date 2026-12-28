@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { Vector3 } from 'three';
 import { Atom, MODES, type AtomEnv, type Sticks } from '../src/sim/atom';
-import { Fpv } from '../src/sim/fpv';
+import { Fpv, actual, cellVolts } from '../src/sim/fpv';
 import { TrickTracker } from '../src/sim/tricks';
 import { evaluate, region, REGIONS, type FlightContext } from '../src/sim/rules';
 import { Referee, GRACE, MAX_STRIKES } from '../src/sim/referee';
@@ -100,6 +100,20 @@ describe('FPV drone', () => {
   });
   it('does not call ordinary turns tricks', () => {
     expect(fly(up(), [[{ pitch: 0.7, yaw: 0.6 }, 6], [{ roll: 1 }, 1], [{ roll: -1 }, 1], [{ pitch: -1 }, 1]]).seen).toEqual([]);
+  });
+  it('turns with the same rates as Betaflight', () => {
+    const r = { center: 70, max: 670, expo: 0 }; expect(actual(1, r)).toBeCloseTo(670); expect(actual(0.5, r)).toBeCloseTo(185); expect(actual(-0.5, r)).toBeCloseTo(-185); expect(actual(0.5, { ...r, expo: 1 })).toBeLessThan(50); expect(actual(1, { ...r, expo: 1 })).toBeCloseTo(670);
+  });
+  it('needs a moment to get turning, and stops soon after the stick is let go', () => {
+    const f = up(true); let t = 0; while (-f.rates.z < 0.9 * 600 / 57.3 && t < 1) { f.step({ ...none, roll: 1 }, 1 / 120, new Vector3(), 0); t += 1 / 120; } expect(t).toBeGreaterThan(0.04); expect(t).toBeLessThan(0.12);
+    for (let i = 0; i < 24; i++) f.step(none, 1 / 120, new Vector3(), 0); expect(Math.abs(f.rates.z)).toBeLessThan(0.1);
+  });
+  it('shakes when it sinks into its own air, but not when it flies forwards', () => {
+    const rough = (vx: number) => { const f = up(true); f.vel.set(vx, -9, 0); let w = 0; for (let i = 0; i < 40; i++) { f.step({ ...none, throttle: 0.35 }, 1 / 120, new Vector3(), 0); w = Math.max(w, f.wash); } return w; }; expect(rough(0)).toBeGreaterThan(0.5); expect(rough(16)).toBeLessThan(0.15);
+  });
+  it('loses volts under load and gets them back', () => {
+    const f = up(true), rest = f.cell; fly(f, [[{ throttle: 1 }, 0.6]]); expect(f.cell).toBeLessThan(rest - 0.15); fly(f, [[{}, 1]]); expect(f.cell).toBeGreaterThan(rest - 0.1);
+    for (let b = 100; b > 0; b -= 5) expect(cellVolts(b)).toBeGreaterThan(cellVolts(b - 5)); expect(cellVolts(100)).toBeCloseTo(4.2, 1);
   });
   it('drops when the throttle is cut in Acro', () => { const f = up(true); fly(f, [[{ throttle: -1 }, 1]]); expect(f.pos.y).toBeLessThan(57); });
 });

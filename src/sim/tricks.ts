@@ -14,6 +14,8 @@ export class TrickTracker {
   private since = 99; private a = [0, 0, 0]; private calm = 0; private inverted = 0;
   private low = 0; private high = 0; private start = 0; private fresh = true;
 
+  /** A crash ends the combo. */
+  drop() { this.combo = 0; this.since = 99; this.a = [0, 0, 0]; this.calm = this.inverted = 0; this.fresh = true; }
   /** Adds a trick. Automatic flips are worth half. */
   award(name: string, auto = false): Trick {
     this.combo = this.since < COMBO_TIME ? Math.min(5, this.combo + 1) : 1; this.since = 0;

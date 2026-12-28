@@ -3,7 +3,7 @@ import * as T from 'three';
 import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 import type { Detail } from '../quality';
 
-const VERT = 'varying vec2 at; void main() { at = uv; gl_Position = vec4(position.xy, 0., 1.); }';
+const VERT = 'varying vec2 at, vAt; void main() { at = vAt = uv; gl_Position = vec4(position.xy, 0., 1.); }';
 const pass = (fragmentShader: string, uniforms: Record<string, { value: unknown }>, more: T.ShaderMaterialParameters = {}) => new FullScreenQuad(new T.ShaderMaterial({ vertexShader: VERT, fragmentShader, uniforms, depthTest: false, depthWrite: false, ...more }));
 const LEVELS = 5;
 
@@ -24,14 +24,17 @@ export class Stage {
       vec3 n = normalize(cross(abs(l.z) < abs(r.z) ? l : r, abs(d.z) < abs(u.z) ? d : u)); float z = -p.z, reach = clamp(z * .05, .25, 2.6), wide = min(reach / lens.y / z * .5, .12) * size.y, blur = .01 + z * .0012 + z * z * 1.2e-5, a = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))) * 6.2832, o = 0.;
       for (int i = 0; i < 12; i++) { float q = (float(i) + .5) / 12., w = a + float(i) * 2.399963; vec3 v = spot(c + ivec2(round(vec2(cos(w), sin(w)) * wide * sqrt(q)))) - p; float s = dot(v, v); o += max(0., dot(v, n) - blur) / (s + .02) * smoothstep(reach * reach * 1.6, 0., s); }
       gl_FragColor = vec4(vec3(mix(1., max(0., 1. - o * reach * .19), exp(-z / 170.))), 1.); }`, { depth: { value: null }, size: { value: new T.Vector2() }, lens: { value: new T.Vector2() }, range: { value: new T.Vector2() }, side: { value: new T.Vector2() } });
-  private last = pass(`varying vec2 at; uniform sampler2D map, glow, dark; uniform vec2 dpx; uniform float amount, shade, wide;
-    void main() { vec4 t = texture2D(map, at); vec3 c = t.rgb;
+  private last = pass(`varying vec2 vAt; uniform sampler2D map, glow, dark; uniform vec2 dpx; uniform float amount, shade, wide, bend;
+    // bend: the wide lens of an FPV camera pushes the edges outwards.
+    #define at seen
+    void main() { vec2 seen = vAt; if (bend > 0.) { vec2 o = (vAt - .5) * vec2(wide, 1.); float r = dot(o, o), far = (wide * wide + 1.) * .25; seen = .5 + (vAt - .5) * (1. + bend * r) / (1. + bend * far); }
+      vec4 t = texture2D(map, at); vec3 c = t.rgb;
       if (shade > .0) { float a = 0.; for (int y = 0; y < 3; y++) for (int x = 0; x < 3; x++) a += texture2D(dark, at + (vec2(float(x), float(y)) - 1.) * dpx * 1.3).r; c *= mix(1., a / 9., shade); }
       c = mix(c, texture2D(glow, at).rgb, amount); float l = dot(c, vec3(.2126, .7152, .0722)); c = max(vec3(0.), mix(vec3(l), c, 1.07));
       vec2 v = (at - .5) * vec2(wide, 1.); c *= 1. - .22 * smoothstep(.45, 1.25, length(v)); gl_FragColor = vec4(c, 1.);
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
-      gl_FragColor.rgb = mix(gl_FragColor.rgb, smoothstep(0., 1., gl_FragColor.rgb), .13) + (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - .5) / 255.; }`, { map: { value: null }, glow: { value: null }, dark: { value: null }, dpx: { value: new T.Vector2() }, amount: { value: 0.07 }, shade: { value: 0 }, wide: { value: 1.7 } });
+      gl_FragColor.rgb = mix(gl_FragColor.rgb, smoothstep(0., 1., gl_FragColor.rgb), .13) + (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - .5) / 255.; }`, { map: { value: null }, glow: { value: null }, dark: { value: null }, dpx: { value: new T.Vector2() }, amount: { value: 0.07 }, shade: { value: 0 }, wide: { value: 1.7 }, bend: { value: 0 } });
 
   /** smooth: the screen itself already smooths edges, which was decided when the page opened. */
   constructor(private renderer: T.WebGLRenderer, private smooth: boolean) {}
@@ -46,11 +49,11 @@ export class Stage {
   }
   private free() { this.main?.depthTexture?.dispose(); this.main?.dispose(); this.dark?.dispose(); for (const g of this.glow) g.dispose(); this.main = this.dark = null; this.glow = []; this.made = ''; }
 
-  render(scene: T.Scene, camera: T.PerspectiveCamera, d: Detail) {
+  render(scene: T.Scene, camera: T.PerspectiveCamera, d: Detail, bend = 0) {
     const r = this.renderer; if ((!d.effects && (this.smooth || !d.samples)) || !this.able) { if (this.main) this.free(); r.render(scene, camera); return; }
     this.prepare(d); const main = this.main!, U = (q: FullScreenQuad) => (q.material as T.ShaderMaterial).uniforms;
     r.setRenderTarget(main); r.render(scene, camera);
-    const end = U(this.last); end.map.value = main.texture; end.amount.value = 0; end.shade.value = 0; end.wide.value = this.size.x / this.size.y;
+    const end = U(this.last); end.map.value = main.texture; end.amount.value = 0; end.shade.value = 0; end.wide.value = this.size.x / this.size.y; end.bend.value = d.effects ? bend : 0;
     if (this.dark) { const u = U(this.shade); const e = camera.projectionMatrix.elements; u.depth.value = main.depthTexture; u.size.value.copy(this.size); u.lens.value.set(1 / e[0], 1 / e[5]); u.range.value.set(camera.near, camera.far); u.side.value.set(e[8], e[9]); r.setRenderTarget(this.dark); this.shade.render(r); end.dark.value = this.dark.texture; end.dpx.value.set(2 / this.size.x, 2 / this.size.y); end.shade.value = 0.85; }
     if (this.glow.length) {
       let from = main.texture, w = this.size.x, h = this.size.y; const a = U(this.down), b = U(this.up);

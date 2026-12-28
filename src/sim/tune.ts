@@ -1,5 +1,5 @@
 // The workshop: parts and fine tuning. Everything is worked out from the factory drone, so a reset always brings it back.
-import type { Craft, CraftId, FlightMode, ModeSpec } from './craft';
+import { levelSpeed, type Craft, type CraftId, type FlightMode, type ModeSpec, type Quad } from './craft';
 
 export type MotorKit = 'stock' | 'light' | 'strong';
 export type PropKit = 'stock' | 'quiet' | 'fast';
@@ -51,19 +51,19 @@ export function tuned(c: Craft, b: Build): Craft {
   if (c.kind === 'fpv') {
     const power = Math.max(0.35, (1 + c.power) * lively * d.punch - 1);
     // Air drag has to follow, so that full power still ends at the wanted top speed.
-    const push = (p: number) => Math.sqrt((1 + p) ** 2 - 1), at = topAir(c.power, c.drag) * top, drag = (9.81 * push(power)) / ((0.14 + 0.012 * at) * at);
-    return { ...base, kind: 'fpv', power, drag, lean: c.lean, climb: c.climb * lively * d.climb, turn: c.turn * d.turn * Math.pow(lively, 0.4) } as Craft;
+    const flow = c.flow * top, same = Math.abs(power - c.power) < 1e-9 && Math.abs(top - 1) < 1e-9;
+    return { ...base, kind: 'fpv', power, flow, drag: same ? c.drag : dragFor({ power, flow }, levelSpeed(c) * top), climb: c.climb * lively * d.climb, turn: c.turn * d.turn * Math.pow(lively, 0.4), snap: c.snap * lively, mah: Math.round(c.mah * mul('store')) } as Craft;
   }
   const modes = Object.fromEntries((Object.entries(c.modes) as [FlightMode, ModeSpec][]).map(([k, m]) => [k, { ...m, speed: m.speed * top, up: m.up * lively * d.climb, down: m.down * (0.5 + 0.5 * d.climb), accel: m.accel * lively * d.punch, yaw: m.yaw * d.turn }])) as Record<FlightMode, ModeSpec>;
   return { ...base, kind: 'gps', modes } as Craft;
 }
-/** Speed through the air at which drag eats up all the push of an FPV drone. */
-export function topAir(power: number, drag: number) { const push = (9.81 * Math.sqrt((1 + power) ** 2 - 1)) / drag; return (Math.sqrt(0.14 ** 2 + 0.048 * push) - 0.14) / 0.024; }
+/** The air drag at which an FPV drone just reaches a top speed. */
+export function dragFor(c: Pick<Quad, 'power' | 'flow'>, speed: number): number { let a = 0.01, b = 60; for (let i = 0; i < 30; i++) { const m = Math.sqrt(a * b); if (levelSpeed({ ...c, drag: m }) > speed) a = m; else b = m; } return a; }
 
 /** The numbers shown in the workshop. More is better for all of them, apart from the weight. */
 export interface Specs { speed: number; climb: number; punch: number; turn: number; time: number; weight: number; wind: number }
 export function specs(c: Craft): Specs {
   if (c.kind === 'gps') return { speed: c.modes.S.speed, climb: c.modes.S.up, punch: c.modes.S.accel, turn: c.modes.S.yaw, time: c.minutes, weight: c.grams, wind: c.wind };
-  return { speed: topAir(c.power, c.drag), climb: c.climb, punch: c.power * 9.81, turn: 600 * c.turn, time: c.minutes, weight: c.grams, wind: c.wind };
+  return { speed: levelSpeed(c), climb: c.climb, punch: c.power * 9.81, turn: 600 * c.turn, time: c.minutes, weight: c.grams, wind: c.wind };
 }
 export type Builds = Partial<Record<CraftId, Build>>;

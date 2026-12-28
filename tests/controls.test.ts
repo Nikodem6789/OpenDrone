@@ -42,7 +42,7 @@ describe('controllers', () => {
     const r = fromAndroid({ id: 'EdgeTX TX12 Joystick', pad: false, axes: { 0: 0.1, 1: 0.2, 11: 0.3, 12: 0.4, 13: 0.5, 14: 0.6, 19: 0.7, 20: 0.8 }, keys: [188] }); expect(r.standard).toBe(false); expect(r.axes).toEqual([0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8]); expect(r.buttons[0]).toBe(1);
   });
   it('gives FPV drones a real throttle for transmitters: nothing at the bottom, hover below the middle', () => {
-    const g = (t: number) => { const f = new Fpv(); f.acro = true; f.real = true; f.launch(); for (let i = 0; i < 60; i++) f.step({ throttle: t, yaw: 0, pitch: 0, roll: 0 }, 1 / 120, new Vector3(), 1); return f.thrust / 9.81; }; expect(g(-1)).toBeLessThan(0.01); expect(g(0)).toBeGreaterThan(1.1); expect(g(-0.6)).toBeLessThan(0.7); expect(g(1)).toBeGreaterThan(3.4);
+    const g = (t: number) => { const f = new Fpv(); f.acro = true; f.real = true; f.launch(); for (let i = 0; i < 60; i++) f.step({ throttle: t, yaw: 0, pitch: 0, roll: 0 }, 1 / 120, new Vector3(), 1); return f.thrust / 9.81; }; expect(g(-1)).toBeLessThan(0.01); expect(g(0)).toBeGreaterThan(1.1); expect(g(-0.6)).toBeLessThan(0.8); expect(g(1)).toBeGreaterThan(4);
   });
 });
 

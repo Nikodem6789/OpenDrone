@@ -2,9 +2,9 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import * as T from 'three';
 import * as L from '../src/sim/layout';
 import { ColliderWorld } from '../src/sim/colliders';
-import { CRAFTS, craftOf, topSpeed } from '../src/sim/craft';
-import { effects, intact, jobs, needsRepair, share, touch, wreck, WORN } from '../src/sim/damage';
-import { BATTERIES, DIALS, MOTORS, PROPS, guardLimit, isTuned, specs, stock, tidy, topAir, tuned, type Build } from '../src/sim/tune';
+import { CRAFTS, craftOf, levelSpeed, topSpeed } from '../src/sim/craft';
+import { effects, intact, scuff, jobs, needsRepair, share, touch, wreck, WORN } from '../src/sim/damage';
+import { BATTERIES, DIALS, MOTORS, PROPS, guardLimit, isTuned, specs, stock, tidy, dragFor, tuned, type Build } from '../src/sim/tune';
 import { Senses, homeNeed, type State } from '../src/sim/sense';
 import { blow } from '../src/sim/weather';
 import { Atom, type GpsCraft } from '../src/sim/atom';
@@ -30,6 +30,10 @@ describe('damage', () => {
   it('always leaves something to repair after a crash, and never more than it should', () => {
     for (let i = 0; i < 300; i++) { const a = Math.random() * 6.3, g = Math.random() < 0.5, d = wreck(intact(), Math.sin(a), Math.cos(a), Math.random() * 28, g, Math.random() < 0.2, Math.random), l = jobs(d, g); expect(l.length).toBeGreaterThan(0); expect(l.length).toBeLessThan(12); expect(needsRepair(d, g)).toBe(true); for (const v of [...d.props, ...d.motors, ...d.arms, ...d.guards, d.camera, d.battery]) { expect(v).toBeGreaterThanOrEqual(0); expect(v).toBeLessThanOrEqual(1); } }
   });
+  it('survives light crashes for a while, and hard ones not for long', () => {
+    const many = (hard: number, guarded = false) => { const d = intact(); let n = 0; while (n < 200 && scuff(d, 0, -1, hard, guarded, () => 0.5)) n++; return n; };
+    expect(many(0.1)).toBeGreaterThan(many(0.5)); expect(many(0.5)).toBeGreaterThan(many(1)); expect(many(1)).toBeGreaterThanOrEqual(2); expect(many(0.5, true)).toBeGreaterThan(many(0.5));
+  });
   it('a new drone flies clean', () => { const e = effects(intact()); expect(e).toMatchObject({ push: 1, shake: 0, turn: 0, drain: 1, lens: 0 }); expect(Math.hypot(...e.lean)).toBe(0); expect(jobs(intact(), true)).toEqual([]); });
   it('leans towards the weak corner', () => { const d = intact(); d.props[1] = WORN; const e = effects(d); expect(e.lean[0]).toBeGreaterThan(0); expect(e.lean[1]).toBeLessThan(0); });
 });
@@ -51,7 +55,7 @@ describe('workshop', () => {
   it('adds weight for guards that clip on, but not for built-in ones', () => { const atom = craftOf('atom'), neo = craftOf('neo'), b = build({ guards: true }); expect(tuned(atom, b).grams).toBeGreaterThan(250); expect(guardLimit(tuned(atom, b))).toBe(5); expect(tuned(neo, b).grams).toBe(neo.grams); expect(guardLimit(neo)).toBeGreaterThan(5); expect(guardLimit(atom)).toBe(0); });
   it('counts parts and dials as tuning, but not guards', () => { expect(isTuned(build({ guards: true }))).toBe(false); expect(isTuned(build({ motors: 'light' }))).toBe(true); const b = stock(); b.dials.time = 1.05; expect(isTuned(b)).toBe(true); });
   it('repairs broken saves', () => { expect(tidy(undefined)).toEqual(stock()); expect(tidy({ motors: 'rocket' as never, dials: { speed: 99, climb: NaN } as never })).toEqual({ ...stock(), dials: { ...stock().dials, speed: 2 } }); });
-  it('works out FPV top speed from push and drag', () => { const v = topAir(4, 1); expect(v).toBeGreaterThan(10); expect(topAir(5, 1)).toBeGreaterThan(v); expect(topAir(4, 1.5)).toBeLessThan(v); });
+  it('works out FPV top speed from push, propellers and drag', () => { const at = (power: number, drag: number, flow: number) => levelSpeed({ power, drag, flow }); expect(at(4, 1, 60)).toBeGreaterThan(20); expect(at(6, 1, 60)).toBeGreaterThan(at(4, 1, 60)); expect(at(4, 1.5, 60)).toBeLessThan(at(4, 1, 60)); expect(at(4, 1, 80)).toBeGreaterThan(at(4, 1, 60)); expect(at(4, dragFor({ power: 4, flow: 60 }, 30), 60)).toBeCloseTo(30, 1); });
 });
 
 describe('sensors', () => {

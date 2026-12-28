@@ -87,7 +87,7 @@ function start() {
   };
   const hud = new Hud(game, input, map, {
     back: () => { if (game.airborne) { pause(); S.pausePanel(nav, resume, replay); } else nav.home(); },
-    settings: () => { pause(); S.settingsPanel(nav, true, resume); },
+    settings: (tab) => { pause(); S.settingsPanel(nav, true, resume, tab); },
     album: () => { pause(); void S.albumPanel(resume); },
     full: () => fullscreen(), replay, replayed, repair: () => openBench(true),
   });

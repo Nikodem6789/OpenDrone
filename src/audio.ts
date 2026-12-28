@@ -43,8 +43,8 @@ export function mix(s: Sound | null) {
   set(out.gain, settings.sound ? 0.9 * (settings.volume / 100) ** 1.6 : 0, 0.03);
   if (!s) { for (const g of [drone, rush.g, breeze.g, place.g, scratch.g, ...engines.map((e) => e.g)]) set(g.gain, 0, 0.08); return; }
   const near = 1 / (1 + (s.far / 7) ** 1.2), load = s.motors.reduce((a, b) => a + b, 0) / 4, base = (s.fpv ? 250 : 178) * s.pitch * s.shift;
-  s.motors.forEach((m, i) => { const r = rotors[i], f = base * r.off * (0.45 + 0.55 * Math.sqrt(Math.max(0, m))) * (1 + Math.random() * 0.004); set(r.o.frequency, f, 0.035); set(r.whine.frequency, f * (s.fpv ? 7.02 : 10.5), 0.035); set(r.g.gain, m > 0.02 ? 0.034 + m * 0.051 : 0, 0.05); set(r.w.gain, m > 0.02 ? (s.fpv ? 0.006 : 0.0035) * (0.5 + m) : 0, 0.05); });
-  set(wash.f.frequency, 700 + load * 900 * s.pitch, 0.08); set(wash.g.gain, load > 0.02 ? 0.05 * load ** 1.4 * (s.fpv ? 1.4 : 1) : 0, 0.07);
+  s.motors.forEach((m, i) => { const r = rotors[i], f = base * r.off * (0.45 + 0.55 * Math.sqrt(Math.max(0, m))) * (1 + Math.random() * 0.004); set(r.o.frequency, f, 0.035); set(r.whine.frequency, f * (s.fpv ? 7.02 : 10.5), 0.035); const l = m > 1 ? m ** 0.72 : m; set(r.g.gain, m > 0.02 ? 0.034 + l * 0.051 : 0, 0.05); set(r.w.gain, m > 0.02 ? (s.fpv ? 0.006 : 0.0035) * (0.5 + l) : 0, 0.05); });
+  set(wash.f.frequency, 700 + load * 900 * s.pitch, 0.08); set(wash.g.gain, load > 0.02 ? 0.05 * load ** (load > 1 ? 1 : 1.4) * (s.fpv ? 1.4 : 1) : 0, 0.07);
   set(body.frequency, clamp(11000 / (1 + s.far / 16), 420, 9000), 0.1); set(drone.gain, near * s.loud * 0.85, 0.06);
   set(rush.f.frequency, 260 + s.air * 32, 0.12); set(rush.g.gain, clamp((s.air - 2) / 26) ** 1.6 * 0.34, 0.12);
   const gusty = 1 + Math.sin(t * 0.7) * 0.25 + Math.sin(t * 1.9 + 1) * 0.2, low = clamp(1 - s.agl / 90); set(breeze.f.frequency, (s.map === 'peak' ? 420 : 260) + s.wind * 30 * gusty, 0.4); set(breeze.g.gain, clamp(s.wind / 14) ** 1.25 * 0.3 * gusty, 0.4);

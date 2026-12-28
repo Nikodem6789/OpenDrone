@@ -48,7 +48,10 @@ npm run build:single   # one HTML file in dist-single/ that opens offline
 
 ## FPV tricks
 
-- **Assisted** levels itself and holds height. **Acro** is full manual, like a real FPV drone. Turn rate and camera angle are adjustable.
+- **The drone has weight.** Four motors need a moment to follow, the drone has to get turning and stop turning, propellers push less the faster it flies, and the battery sags when you punch the throttle. Sink into your own air and it shakes, as real ones do.
+- **Assisted** levels itself and holds height. **Acro** is full manual. Set your turn rates with the same three numbers as "Actual" rates in Betaflight and watch the curve change. Camera angle and width of view are adjustable too.
+- **Goggles display:** cell voltage, throttle, speed, height, horizon and warnings are drawn into the picture, the way FPV pilots see it. You can switch it off.
+- **Turtle mode:** a small FPV drone survives light crashes. It tumbles, lies on its back, and you push the right stick to flip it over and fly on. Hard crashes still end the flight.
 - One-button flips and rolls work in both. Press again near the end for a double. They score half of what the same trick scores by hand.
 - The simulator recognises flips, rolls, 360 spins, power loops, split-S, Immelmann, inverted flight, and gaps through rings, arches, footbridges, the concrete building and the containers.
 - Chain tricks within 4 seconds for up to 5 times the points.

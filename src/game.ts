@@ -5,7 +5,7 @@ import { PowerLog, type PowerReport } from './sim/power';
 import { Atom, type AtomEnv, type FlightMode, type GpsCraft, type Sticks } from './sim/atom';
 import { Fpv, type Flip, type FpvCraft } from './sim/fpv';
 import { PAINTS, craftOf, type Craft } from './sim/craft';
-import { CORNERS, effects, intact, touch, wreck, type Damage, type Effect } from './sim/damage';
+import { CORNERS, effects, intact, scuff, touch, wreck, type Damage, type Effect } from './sim/damage';
 import { Senses, homeNeed } from './sim/sense';
 import { blow } from './sim/weather';
 import { guardLimit, isTuned, stock, tuned, type Build } from './sim/tune';
@@ -73,6 +73,9 @@ export class Game {
   setup: Build = stock();
   /** The motors have stopped in the air and the drone is falling: the battery is empty, or a propeller came off. */
   dead = false; cause: 'battery' | 'prop' | 'switch' = 'battery'; private deadFrom = 0; private power = new PowerLog();
+  /** After a light crash: it tumbles, lies on its back, or is flipping over again. */
+  fallen: { state: 'tumble' | 'rest' | 'turn'; t: number; still: number; push: number; way: T.Vector3; from: T.Quaternion; base: number } | null = null;
+  /** Seconds that the picture is still disturbed by a knock. */ jolt = 0; private blow = 0;
   /** Set while recording, because a video cannot change size part way through. */
   keepSize = false; private sharp = 0; private wreckSpin = new T.Quaternion();
   /** How much is drawn. It is chosen when a map is built, and can drop during a flight. */
@@ -159,8 +162,8 @@ export class Game {
     if (settings.region) this.region = region(settings.region);
     this.atom = new Atom(this.isFpv ? undefined : (this.craft as GpsCraft)); this.atom.mode = this.beginner ? 'V' : 'N'; this.atom.free = !this.rulesOn && !this.beginner;
     this.atom.home.set(0, L.terrain(0, 0), 0); this.atom.pos.copy(this.atom.home);
-    this.fpv = new Fpv(this.isFpv ? (this.craft as FpvCraft) : undefined); this.fpv.acro = settings.acro; this.fpv.rate = settings.rate; this.tricks = new TrickTracker(); this.inFrame = this.inTunnel = -1; this.close = 0; this.closeAt = -9; this.debris.forEach((d) => (d.mesh.visible = false)); this.fpv.reset(0, L.terrain(0, 0), 0);
-    this.referee = new Referee(); this.violations = []; this.over = null; this.wreck = 0; this.paused = false; this.armed = false; this.unlock = 0; this.lookDown = false; this.glance.set(0, 0); this.dead = false; this.power = new PowerLog();
+    this.fpv = new Fpv(this.isFpv ? (this.craft as FpvCraft) : undefined); this.fpv.acro = settings.acro; this.fpv.stick = settings.rates; this.tricks = new TrickTracker(); this.inFrame = this.inTunnel = -1; this.close = 0; this.closeAt = -9; this.debris.forEach((d) => (d.mesh.visible = false)); this.fpv.reset(0, L.terrain(0, 0), 0);
+    this.referee = new Referee(); this.violations = []; this.over = null; this.wreck = 0; this.paused = false; this.armed = false; this.unlock = 0; this.fallen = null; this.jolt = 0; this.lookDown = false; this.glance.set(0, 0); this.dead = false; this.power = new PowerLog();
     this.zoom = 1; this.flightTime = 0; this.travelled = 0; this.gate = 0; this.lowWarned = 0; this.trickCount = 0; this.counted = false; this.spin = 0; this.acc = 0;
     this.seen.clear(); this.chase.set(0, L.terrain(0, 0) + 2.4, 6);
     const mode = settings.mode; this.run = mode === 'free' ? null : new Run(mode, L.COURSE, () => this.placeStar());
@@ -219,7 +222,7 @@ export class Game {
 
   // Commands from buttons, keys and sticks
   takeoff() {
-    if (this.over || this.airborne) return;
+    if (this.over || this.airborne) return; if (this.fallen) { this.turtle(0, 1); return; }
     if (!this.armed) { this.onToast('Unlock the motors first: pull both sticks down and inwards'); return; }
     if (this.battery < 6) { this.onToast('Battery empty. Restart for a fresh one'); return; }
     if (this.isFpv) this.fpv.launch(); else { if (this.atom.phase === 'ground') this.atom.home.copy(this.atom.pos); this.atom.takeoff(); }
@@ -340,7 +343,7 @@ export class Game {
    */
   private bump(r: number): boolean {
     const p = this.pos, v = this.vel, n = this.colliders.nearest([p.x, p.y, p.z]), away = n ? new T.Vector3(...n.away) : new T.Vector3(); if (away.lengthSq() < 0.5) away.copy(v).multiplyScalar(-1).normalize();
-    const into = Math.max(0, -v.dot(away)), [x, z] = this.local(-away.x, -away.z); let soft = 0.4;
+    const into = Math.max(0, -v.dot(away)), [x, z] = this.local(-away.x, -away.z); let soft = 0.4; this.blow = into; this.side.set(x, 0, z);
     if (!settings.unbreakable) {
       const was = Math.min(...this.damage.guards), end = touch(this.damage, x, z, into, this.guard); if (end === 'crash') return false; soft = end === 'nick' ? 0.25 : 0.4;
       if (end === 'nick') { sfx('nick', Math.min(1, into)); this.onToast('The blades touched something'); } else if (end === 'guard') { sfx('crack'); this.onToast('A propeller guard broke, but it saved the drone'); } else if (into > 0.7) sfx('bump', Math.min(1, into / 6));
@@ -358,11 +361,12 @@ export class Game {
     this.rough = Math.max(settings.mode === 'free' || !this.rulesOn ? wake(planes, p.x, p.y, p.z) : 0, this.cloudy * 0.4); blow(this.wind, this.gust, t, p, this.agl, settings.wind, this.rough); this.scrapes *= Math.exp(-dt * 14);
     const support = this.colliders.support(p.x, p.y, p.z), water = L.isWater(p.x, p.z), ground = water ? Math.max(support, L.WATER_Y) : support;
 
+    if (this.fallen) { this.lie(dt, water); return; }
     this.locks(dt);
     if (this.dead) this.drop(dt);
     else if (this.isFpv) {
-      const low = this.fpv.real = this.input.low && this.fpv.acro; if (!this.fpv.flying && this.armed && this.sticks.throttle > (low ? 0 : 0.5)) this.takeoff();
-      this.fpv.step(this.sticks, dt, this.wind.clone().add(this.gust), settings.drain, this.hurt);
+      const low = this.fpv.real = this.input.low && this.fpv.acro; if (!this.fpv.flying && this.armed && (low ? this.fpv.wanted(this.sticks.throttle) > 10.2 : this.sticks.throttle > (this.input.low ? 0 : 0.5))) this.takeoff();
+      this.fpv.step(this.sticks, dt, this.wind.clone().add(this.gust), settings.drain, this.hurt, Math.max(0, p.y - ground));
       // Past the edge of the training area the signal fades, so the drone is turned back gently.
       const r = Math.hypot(p.x, p.z), edge = this.rulesOn ? 620 : 900; if (r > edge) { this.fpv.vel.x -= (p.x / r) * (r - edge) * dt; this.fpv.vel.z -= (p.z / r) * (r - edge) * dt; }
     } else {
@@ -380,7 +384,7 @@ export class Game {
     const bits = Math.max(1, Math.ceil((this.vel.length() * dt) / 0.12)), radius = (this.isFpv ? 0.12 : 0.19) * this.craft.size * (this.setup.guards && !this.craft.ducts ? 1.15 : 1);
     for (let i = bits - 1; i >= 0 && !hit && !struck; i--) { const k = i / bits, at: [number, number, number] = [p.x - this.vel.x * dt * k, p.y - this.vel.y * dt * k, p.z - this.vel.z * dt * k]; hit = this.colliders.hit(at, radius, t); struck ??= planes.find((q) => planeDistance(q, ...at) < radius); if (hit || struck) p.set(...at); }
     if (struck) return this.end('crash', '', struck.speed > 1 ? 'Your drone hit an aircraft in flight.' : 'Your drone hit a parked plane.', 'A small drone can break a windscreen or an engine and bring down a plane. Go down and move away as soon as you hear one.');
-    if (hit && (this.dead || !this.bump(radius))) return this.end('crash', 'You crashed', `Your drone hit ${hit}.`, this.advice(hit));
+    if (hit && (this.dead || !this.bump(radius))) { if (this.knock(this.blow, this.side.x, this.side.z)) return; return this.end('crash', 'You crashed', `Your drone hit ${hit}.`, this.advice(hit)); }
     if (p.y - ground < 2.2) {
       const near = (x: number, z: number) => Math.hypot(p.x - x, p.z - z) < 0.42 && p.y - L.terrain(x, z) < 1.95;
       if (near(L.PILOT.x, L.PILOT.z) && this.flightTime > 0.5) return this.end('person', 'You hit yourself', 'Your drone flew into the pilot.', 'Take off and land a few steps away from yourself, with the nose pointing away from you.');
@@ -398,6 +402,7 @@ export class Game {
           if (!settings.unbreakable) { const [x, z] = this.local(this.vel.x, this.vel.z), l = Math.hypot(x, z) > 1.2 ? speed : 1e3; if (safe) touch(this.damage, x / l, z / l, speed * 0.7, this.guard); else { const i = Math.floor(Math.random() * 4); this.damage.props[i] = Math.max(0.2, this.damage.props[i] - 0.18 - Math.random() * 0.2); this.damage.arms[i] = Math.max(0.3, this.damage.arms[i] - Math.random() * 0.2); if (Math.random() < 0.3) this.damage.camera = Math.max(0.3, this.damage.camera - 0.35); this.onToast('Hard landing. Check the drone for damage'); } this.showDamage(); }
           p.y = ground + foot + 0.02; this.vel.set(this.vel.x * 0.7, Math.abs(this.vel.y) * (safe || settings.unbreakable ? 0.45 : 0.2) + (tilt > 0.9 ? 2.5 : 0), this.vel.z * 0.7); if (this.isFpv && tilt > 0.9) this.fpv.level(); sfx(safe ? 'bump' : 'land', Math.min(1, speed / 6)); return;
         }
+        { const [x, z] = this.local(this.vel.x, this.vel.z), l = Math.hypot(x, z) || 1; if (this.knock(Math.hypot(this.vel.y, flat * 0.5), flat > 2 ? x / l : 0, flat > 2 ? z / l : 0)) return; }
         return this.end('crash', 'You crashed', `Your drone hit the ground at ${Math.round(this.vel.length() * 3.6)} km/h.`, 'Stop completely before you descend, and slow down for the last few metres.');
       }
       const climbing = this.vel.y > 0 || (!this.isFpv && this.atom.phase === 'takeoff');
@@ -405,6 +410,42 @@ export class Game {
       else { p.y = ground + foot + 0.001; if (this.vel.y < 0) this.vel.y = 0; }
     }
   }
+  /** Which side of the drone took the last hit: x right, z back. */
+  private side = new T.Vector3();
+  /** A small FPV drone survives light crashes. It tumbles to a stop, and you can flip it back over. False: this was too much for it. */
+  private knock(speed: number, x: number, z: number): boolean {
+    const c = this.craft; if (c.kind !== 'fpv' || this.dead || !settings.turtle || speed > c.tough) return false;
+    if (!settings.unbreakable) { const fine = scuff(this.damage, x, z, speed / c.tough, c.guards, Math.random); this.showDamage(); if (!fine) return false; }
+    const v = this.vel, n = this.colliders.nearest([this.pos.x, this.pos.y, this.pos.z]); if (n && n.d < 0.6) { const away = new T.Vector3(...n.away), into = Math.max(0, -v.dot(away)); v.addScaledVector(away, into * 1.35); this.pos.addScaledVector(away, 0.08); } v.multiplyScalar(0.62);
+    this.tumble.set(-z * speed * 1.7 + (Math.random() - 0.5) * 5, (Math.random() - 0.5) * 4, -x * speed * 1.7 + (Math.random() - 0.5) * 5); this.tumble.multiplyScalar(Math.min(1, 0.15 + speed / 4));
+    this.fpv.flying = false; this.fpv.thrust = this.fpv.spin = 0; this.fallen = { state: 'tumble', t: 0, still: 0, push: 0, way: new T.Vector3(), from: new T.Quaternion(), base: 0 }; this.jolt = 0.35 + speed * 0.03; this.close = 0; this.tricks.drop(); sfx('crash', 0.25 + 0.4 * (speed / c.tough)); return true;
+  }
+  /** Starts to flip it back over, towards the side the stick points to: x right, y ahead. */
+  private turtle(x: number, y: number) {
+    const d = this.fallen; if (!d || d.state !== 'rest') return; const l = Math.hypot(x, y) || 1; d.way.set(-y / l, 0, -x / l); d.state = 'turn'; d.t = 0; d.from.copy(this.fpv.q); sfx('spin', 2);
+  }
+  /** Tumbling, lying still, and flipping over. */
+  private lie(dt: number, water: boolean) {
+    const d = this.fallen!, p = this.pos, v = this.vel, f = this.fpv, radius = 0.12 * this.craft.size; d.t += dt; this.flightTime += dt;
+    const floor = () => Math.max(this.colliders.support(p.x, p.y, p.z), L.terrain(p.x, p.z));
+    if (d.state === 'tumble') {
+      v.y -= 9.81 * dt; v.multiplyScalar(1 - Math.min(0.5, 0.02 * v.length() * dt)); p.addScaledVector(v, dt); const w = this.tumble.length() * dt; if (w > 1e-6) f.q.multiply(new T.Quaternion().setFromAxisAngle(this.tumble.clone().normalize(), w)).normalize();
+      const n = this.colliders.nearest([p.x, p.y, p.z]); if (n && n.d < radius) { const away = new T.Vector3(...n.away), into = -v.dot(away); p.addScaledVector(away, radius - n.d + 0.01); if (into > 0) { v.addScaledVector(away, into * 1.35); this.tumble.multiplyScalar(0.8); if (into > 1.2) sfx('bump', Math.min(1, into / 7)); } }
+      if (water && p.y <= L.WATER_Y + 0.02) { this.fallen = null; return this.end('water', L.MAP.sea ? 'Lost at sea' : 'Lost in the water', 'Your drone fell into the water.', 'Electronics and water do not mix. Leave more room when you fly close to it.'); }
+      const y = floor() + 0.06, on = p.y <= y; if (on) { p.y = y; if (v.y < -1.1) sfx('bump', Math.min(1, -v.y / 7)); v.y = v.y < -0.7 ? -v.y * 0.36 : 0; v.x *= 1 - Math.min(1, dt * 7); v.z *= 1 - Math.min(1, dt * 7); if (v.y > 0) { this.tumble.multiplyScalar(0.7); this.tumble.x += (Math.random() - 0.5) * 4; } else this.tumble.multiplyScalar(1 - Math.min(1, dt * 9)); }
+      d.still = on && v.length() < 0.7 ? d.still + dt : 0; if (d.still < 0.22 && d.t < 5) return;
+      d.state = 'rest'; d.t = 0; d.from.copy(f.q); d.base = y; return;
+    }
+    // Lying there it settles flat, either on its feet or on its back.
+    const flat = (over: boolean) => { const q = new T.Quaternion().setFromAxisAngle(new T.Vector3(0, 1, 0), -f.heading); return over ? q.multiply(new T.Quaternion().setFromAxisAngle(new T.Vector3(0, 0, 1), Math.PI)) : q; };
+    if (d.state === 'rest') {
+      const over = new T.Vector3(0, 1, 0).applyQuaternion(d.from).y < 0.1; v.set(0, 0, 0); f.q.copy(d.from).slerp(flat(over), Math.min(1, d.t * 5)); p.y = d.base + (over ? 0.03 * this.craft.size : 0);
+      if (!over) { if (d.t > 0.25) this.upright('Still in one piece. Throttle up'); return; }
+      const s = this.input.held[1], push = Math.hypot(s.x, s.y); d.push = push > 0.5 ? d.push + dt : 0; if (d.push > 0.12) this.turtle(s.x, s.y); return;
+    }
+    const k = Math.min(1, d.t / 0.5), e = k * k * (3 - 2 * k); f.q.copy(d.from).multiply(new T.Quaternion().setFromAxisAngle(d.way.clone().applyQuaternion(new T.Quaternion().setFromAxisAngle(new T.Vector3(0, 0, 1), Math.PI)), Math.PI * e)); p.y = d.base + Math.sin(Math.PI * k) * 0.32; if (k >= 1) this.upright('');
+  }
+  private upright(say: string) { const f = this.fpv; f.level(); f.touchdown(this.fallen!.base - 0.03); this.fallen = null; this.armed = true; this.rest = 0; sfx('good'); if (say) this.onToast(say); }
   private landed(y: number) {
     if (this.isFpv) this.fpv.touchdown(y); else this.atom.touchdown(y);
     sfx('land', 0.6);
@@ -512,7 +553,7 @@ export class Game {
       } else if (this.wreck > 0) { this.wreck -= Math.min(real, 0.5); if (this.crashed) { const left = CUTSCENE - this.wreck; this.fall(dt * (left < 1 ? 0.3 : 1)); } if (this.wreck <= 0) this.onEnd(this.over); }
     }
     if (!this.over) this.wreckSpin.identity();
-    const on = this.running && !this.paused && !this.over && !this.dead && (this.airborne || this.armed);
+    const on = this.running && !this.paused && !this.over && !this.dead && (this.fallen ? this.fallen.state === 'turn' : this.airborne || this.armed); if (this.jolt > 0) this.jolt -= dt;
     this.spin += ((on ? 1 : 0) - this.spin) * Math.min(1, dt * 6);
     this.between(); this.pose(dt); this.showGhost(); this.film(); this.view.update(this.time, dt, this.at, this.camera.position, this.wind, this.run); this.spot();
     if (this.running && !this.paused && (!this.over || this.wreck > 0)) this.tape.add(this.time, (r) => this.keep(r));
@@ -536,7 +577,7 @@ export class Game {
     if (!this.running || this.paused) { mix(null); return; } const e = this.camera.position, d = this.pos.clone().sub(e), far = d.length(), inside = this.seat === 'first' && !this.crashed && !this.dead; this.sound(on ? this.spin : this.spin * 0.6, 1, inside ? 0.5 : far, inside || this.seat === 'third' ? 1 : 1 / (1 + this.vel.dot(d) / Math.max(1, far) / 343));
   }
   private sound(on: number, rate: number, far: number, shift: number) {
-    const f = this.isFpv, g = this.fpv, a = this.atom, sum = f ? (this.airborne ? Math.max(0.15, g.thrust / 9.81) : 0.35) : this.airborne ? 0.95 + a.acc.y * 0.05 + a.acc.length() * 0.03 + this.vel.length() * 0.01 : 0.35, q = this.hurt.shake;
+    const f = this.isFpv, g = this.fpv, a = this.atom, sum = f ? (this.airborne ? Math.max(0.12, g.spin ** 2 * (1 + g.craft.power)) : 0.35) : this.airborne ? 0.95 + a.acc.y * 0.05 + a.acc.length() * 0.03 + this.vel.length() * 0.01 : 0.35, q = this.hurt.shake + (f ? g.wash * 0.8 : 0);
     // Each motor works harder on the side the drone lifts or turns from.
     const motors = CORNERS.map(([x, z], i) => { const tip = f ? -z * g.rates.x * 0.035 - x * -g.rates.z * 0.035 : (z * a.acc.dot(new T.Vector3(Math.sin(a.yaw), 0, -Math.cos(a.yaw))) - x * a.acc.dot(new T.Vector3(Math.cos(a.yaw), 0, Math.sin(a.yaw)))) * 0.02, turn = (i % 2 ? 1 : -1) * (f ? -g.rates.y * 0.03 : a.yawRate * 0.05); return on < 0.03 ? 0 : Math.max(0.05, (sum + tip + turn) * on * (1 + (Math.random() - 0.5) * q * 0.5)); }) as [number, number, number, number];
     const e = this.camera.position, v = new T.Vector3(), planes = this.view.planes.list.filter((p) => p.power > 0).map((p) => { v.set(p.x - e.x, p.y - e.y, p.z - e.z); const d = v.length(), away = ((Math.sin(p.heading) * v.x - Math.cos(p.heading) * v.z) * p.speed) / Math.max(1, d); return { kind: p.kind, far: d, shift: (1 / (1 + away / 343)) * rate, power: p.power }; }).sort((x, y) => x.far - y.far).slice(0, 2);
@@ -627,7 +668,7 @@ export class Game {
 
   /** Draws another scene, like the workbench, with the same picture quality. */
   draw(scene: T.Scene, camera: T.PerspectiveCamera, exposure: number) { this.renderer.toneMappingExposure = exposure; this.stage.render(scene, camera, this.detail); }
-  render() { this.renderer.toneMappingExposure = 0.62 * this.exposure; this.stage.render(this.view.scene, this.camera, this.detail); }
+  render() { this.renderer.toneMappingExposure = 0.62 * this.exposure; this.stage.render(this.view.scene, this.camera, this.detail, this.isFpv && this.seat === 'first' && this.running && !this.over && !this.dead && !this.replay ? 0.16 : 0); }
 
   /** Where the drone is drawn. Physics runs in fixed steps, so the picture shows a point between the last two and never stutters. */
   private at = new T.Vector3(); private atQ = new T.Quaternion(); private atYaw = 0; private was = new T.Vector3(); private wasQ = new T.Quaternion(); private wasYaw = 0;
@@ -659,10 +700,10 @@ export class Game {
   }
   /** Puts a camera where the drone's own camera is. */
   private droneEye(c: T.PerspectiveCamera) {
-    const p = this.at; let zoom = this.zoom; c.up.set(0, 1, 0);
+    const p = this.at, zoom = this.zoom; c.up.set(0, 1, 0);
     if (this.isFpv) {
       c.quaternion.copy(this.atQ).multiply(new T.Quaternion().setFromAxisAngle(new T.Vector3(1, 0, 0), settings.camTilt * DEG));
-      c.position.set(0, 0.06, -0.085).applyQuaternion(this.atQ).add(p); zoom = 0.5;
+      c.position.set(0, 0.06, -0.085).applyQuaternion(this.atQ).add(p); if (this.fallen) c.position.y = Math.max(c.position.y, L.terrain(c.position.x, c.position.z) + 0.14);
     } else {
       // The gimbal hangs under the nose and stays level.
       c.position.set(p.x + Math.sin(this.atYaw) * 0.12, p.y + 0.055, p.z - Math.cos(this.atYaw) * 0.12);
@@ -670,7 +711,7 @@ export class Game {
     }
     // Bent blades and rough air shake the picture. A gimbal takes most of it away.
     const q = this.airborne && !this.over ? (this.hurt.shake + this.rough * 0.35) * (this.isFpv ? 1 : 0.5) : 0, w = this.time; if (q > 0.02) c.quaternion.multiply(new T.Quaternion().setFromEuler(new T.Euler(Math.sin(w * 83) * 0.0035 * q + Math.sin(w * 131 + 1) * 0.002 * q, Math.sin(w * 97 + 2) * 0.002 * q, Math.sin(w * 71 + 4) * 0.004 * q)));
-    c.fov = (2 * Math.atan((lensTan(this.isFpv ? 79.4 : this.craft.lens) / zoom) * Math.max(1, (16 / 9) / c.aspect))) / DEG;
+    c.fov = (2 * Math.atan((this.isFpv ? Math.tan((settings.fov / 2) * DEG) * (9 / 16) : lensTan(this.craft.lens) / zoom) * Math.max(1, (16 / 9) / c.aspect))) / DEG;
   }
 
   // Second person: you stand at the pad and watch the drone. Look down and there is the controller in your hands.
