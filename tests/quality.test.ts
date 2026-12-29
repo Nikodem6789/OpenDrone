@@ -37,7 +37,8 @@ describe('keeping it smooth', () => {
   it('does not keep jumping up and down', () => { const p = new Pacer(); let was = p.scale, turns = 0; for (let t = 0; t < 240; t++) { run(p, 1, 20); if (p.scale !== was) turns++; was = p.scale; } expect(turns).toBeLessThan(14); });
   it('asks for a lower level when the smallest picture is still too slow', () => { const p = new Pacer(); run(p, 30, 10, 40); expect(p.scale).toBeCloseTo(0.6); expect(p.sink).toBe(true); });
   it('notices when every single frame takes a third of a second or longer', () => { const p = new Pacer(); run(p, 40, 200, 350); expect(p.scale).toBeLessThan(0.8); expect(p.sink).toBe(true); });
-  it('does not try every step when the device is hopelessly slow', () => { const p = new Pacer(); let t = 0; while (!p.sink && t < 60) { p.add(0.6); t += 0.6; } expect(t).toBeLessThan(8.5); expect(p.fps).toBeLessThan(8); });
+  it('does not try every step when the device is hopelessly slow', () => { const p = new Pacer(); let t = 0; while (!p.sink && t < 60) { p.add(0.6); t += 0.6; } expect(t).toBeLessThan(11); expect(p.fps).toBeLessThan(8); });
+  it('does not blame a fast computer for shaders that compile in many long steps', () => { const p = new Pacer(); run(p, 3, 6); for (let i = 0; i < 9; i++) p.add(0.35); run(p, 10, 6); expect(p.scale).toBe(1); expect(p.sink).toBe(false); });
   it('does not mind a map that loads in a few long steps', () => { const p = new Pacer(); run(p, 6, 6); for (const s of [0.9, 0.5, 1.4]) p.add(s); run(p, 6, 6); expect(p.scale).toBe(1); expect(p.sink).toBe(false); });
   /** A screen or a battery saver that shows a picture only every `every` ms, however fast the device is. */
   const capped = (p: Pacer, seconds: number, every: number, full: number, base = 4) => { for (let t = 0; t < seconds;) { const work = base + full * p.scale ** 2, ms = Math.ceil(work / every) * every; if (p.curious(ms / 1000)) p.worked(work); p.add(ms / 1000); t += ms / 1000; } };

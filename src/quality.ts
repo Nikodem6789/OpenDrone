@@ -150,7 +150,8 @@ export class Pacer {
   /** Give it every frame's length in seconds. Returns true when the resolution should change. */
   add(dt: number): boolean {
     if (dt <= 0 || dt > 3) return false; // the page was in the background
-    this.long = dt > 0.3 ? this.long + 1 : 0; if (this.long && this.long < 5) return false; // a few long frames are a map that loads, many are a device that is far too slow
+    // Long frames are a map that loads or shaders that compile (slow on Windows), unless they go on for seconds: then the device is far too slow.
+    this.long = dt > 0.3 ? this.long + dt : 0; if (this.long && this.long < 4) return false;
     const ms = dt * 1000; this.time += dt; this.sum += ms; this.n++; if (ms > GOOD * 1.6) this.late++;
     if (this.sum < 900) return false;
     const mean = this.sum / this.n, late = this.late / this.n, span = this.sum / 1000; this.sum = this.n = this.late = 0; this.fps = 1000 / mean;

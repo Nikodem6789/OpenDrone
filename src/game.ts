@@ -674,7 +674,7 @@ export class Game {
     if (this.keepSize) return; if (this.fresh && this.pacer.curious(real)) this.clock(began); const auto = settings.graphics === 'auto', i = LEVELS.indexOf(this.quality);
     if (this.pacer.add(real)) this.resize(this.size[0], this.size[1]); cap.fps = this.pacer.held ? Math.round(this.pacer.fps) : 0;
     if (auto && this.pacer.calm > 50) tryHigher(this.quality);
-    if (auto && this.pacer.sink && i > 0) { const next = LEVELS[this.pacer.fps < 8 ? 0 : i - 1]; rememberLimit(next); this.view.lighten(DETAIL[next]); this.detail = { ...DETAIL[next], shadow: this.detail.shadow, world: this.detail.world }; this.quality = next; playing(next); this.pacer.reset(0.85); this.resize(this.size[0], this.size[1]); }
+    if (auto && this.pacer.sink && i > 0) { const next = LEVELS[i - 1]; /* one step at a time: a stall that looks hopeless must not drop a fast computer to Low */ rememberLimit(next); this.view.lighten(DETAIL[next]); this.detail = { ...DETAIL[next], shadow: this.detail.shadow, world: this.detail.world }; this.quality = next; playing(next); this.pacer.reset(0.85); this.resize(this.size[0], this.size[1]); }
   }
   /** On devices without sharp shadows a soft spot shows where the drone is above the ground. */
   private spot() {

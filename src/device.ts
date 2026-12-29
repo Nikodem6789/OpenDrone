@@ -31,7 +31,10 @@ export const device = () => (seen ??= look());
 function first(): Level { const { device: d, guess: q } = device(), i = LEVELS.indexOf(q.level); return LEVELS[Math.max(i, Math.min(d.touch ? 2 : 3, i + known.lift))]; }
 /** The level to draw at. Auto uses the guess, but never more than what stayed smooth in earlier flights. */
 export function pickLevel(want: 'auto' | Level): Level {
-  if (want !== 'auto') return want; const g = first(); return known.limit && LEVELS.indexOf(known.limit) < LEVELS.indexOf(g) ? known.limit : g;
+  if (want !== 'auto') return want; const g = first();
+  // A chip known by name gets its level back after one choppy flight: that is more often a stall than the chip. Twice, or a page that died, and the lower level stays.
+  if (device().guess.sure && known.slow < 2 && !known.died) return g;
+  return known.limit && LEVELS.indexOf(known.limit) < LEVELS.indexOf(g) ? known.limit : g;
 }
 let fell = -1e9;
 /** A flight at a higher level was not smooth. Several drops within a minute count once. */
